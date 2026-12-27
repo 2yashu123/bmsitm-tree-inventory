@@ -6,10 +6,10 @@
 {% endblock %}
 
 {% block content %}
-<div class="card-header section-gap" style="margin-bottom:1.1rem;">
+<div class="card-header section-gap" style="margin-bottom:1.15rem;">
   <div>
-    <h1 class="card-title" style="font-size:1.5rem;">Maintenance &amp; Environmental Replanting Planner</h1>
-    <p class="card-subtitle">Resolve campus citizen alerts, triage stressed trees, and plan native Bengaluru species replacements.</p>
+    <h1 class="card-title" style="font-size:1.55rem;">Maintenance &amp; Environmental Replanting Planner</h1>
+    <p class="card-subtitle">Resolve citizen alerts, triage stressed trees, and plan native Bengaluru / Deccan Plateau species replacements.</p>
   </div>
   <div class="flex-wrap">
     <span class="badge badge-critical">{{ pending_reports|length }} Open Citizen Alert{{ '' if pending_reports|length == 1 else 's' }}</span>
@@ -20,12 +20,11 @@
 
 <!-- Priority Maintenance Queue -->
 <section class="grid-2 section-gap">
-  <!-- Citizen Alerts Queue -->
   <div class="card">
     <div class="card-header">
       <div>
         <h2 class="card-title">Citizen Science Alert Queue</h2>
-        <p class="card-subtitle">Public reports submitted via campus QR codes.</p>
+        <p class="card-subtitle">Public reports submitted via tree QR tags.</p>
       </div>
     </div>
 
@@ -99,17 +98,16 @@
     {% else %}
       <div class="empty-state">
         <h4>No Citizen Reports Yet</h4>
-        <p class="mb-0">Reports submitted via QR tags on campus trees appear here for quick triage.</p>
+        <p class="mb-0">Reports submitted via QR tags on urban trees appear here for quick triage.</p>
       </div>
     {% endif %}
   </div>
 
-  <!-- Attention & Critical Trees Queue -->
   <div class="card">
     <div class="card-header">
       <div>
         <h2 class="card-title">Critical &amp; Needs Attention Trees</h2>
-        <p class="card-subtitle">Sorted by severity so field teams can prioritize watering and care.</p>
+        <p class="card-subtitle">Sorted by severity so maintenance crews can prioritize watering and care.</p>
       </div>
     </div>
 
@@ -158,12 +156,11 @@
   <div class="card-header">
     <div>
       <h2 class="card-title">Interactive Environmental Replanting Tool</h2>
-      <p class="card-subtitle">Click any barren spot on the campus map or pick a lost tree site, set micro-environment &amp; air quality, and save tailored native species.</p>
+      <p class="card-subtitle">Click any barren spot on the map or pick a lost tree site, set micro-environment &amp; air quality, and save tailored native species.</p>
     </div>
   </div>
 
   <div class="grid-form">
-    <!-- Left: Interactive Map -->
     <div>
       <div id="plannerMap" class="leaflet-map-picker" style="height:400px;" aria-label="Click to select a replanting spot"></div>
       <p class="form-hint mt-1 mb-0" id="plannerPinStatus">
@@ -171,7 +168,6 @@
       </p>
     </div>
 
-    <!-- Right: Planner Form -->
     <form method="post" action="{{ url_for('create_planting_zone') }}">
       <div class="mode-switch" role="tablist" aria-label="Plantation site origin">
         <button type="button" class="mode-btn active" id="modeBarrenBtn">Barren Gap (Map Click)</button>
@@ -197,16 +193,16 @@
       <div class="form-grid">
         <div class="form-group full">
           <label class="form-label" for="zone_name">Zone / Spot Name <span class="req">*</span></label>
-          <input type="text" id="zone_name" name="zone_name" class="form-control" required placeholder="e.g., East Gate Roadside Strip">
+          <input type="text" id="zone_name" name="zone_name" class="form-control" required placeholder="e.g., North Avenue Median Strip">
         </div>
 
         <div class="form-group">
           <label class="form-label" for="zone_latitude">Latitude <span class="req">*</span></label>
-          <input type="number" step="0.000001" id="zone_latitude" name="latitude" class="form-control" required placeholder="13.133900">
+          <input type="number" step="0.000001" id="zone_latitude" name="latitude" class="form-control" required placeholder="12.976300">
         </div>
         <div class="form-group">
           <label class="form-label" for="zone_longitude">Longitude <span class="req">*</span></label>
-          <input type="number" step="0.000001" id="zone_longitude" name="longitude" class="form-control" required placeholder="77.567400">
+          <input type="number" step="0.000001" id="zone_longitude" name="longitude" class="form-control" required placeholder="77.592900">
         </div>
 
         <div class="form-group">
@@ -281,7 +277,7 @@
   <div class="card-header">
     <div>
       <h2 class="card-title">Saved Plantation &amp; Replacement Zones ({{ zones|length }})</h2>
-      <p class="card-subtitle">All saved spots appear as Blue Sprout pins on the main Campus GIS Map.</p>
+      <p class="card-subtitle">All saved spots appear as Blue Sprout pins on the main GIS Map.</p>
     </div>
     <a class="btn btn-outline btn-sm" href="{{ url_for('export_replanting_csv') }}">Export Zones CSV</a>
   </div>

@@ -8,13 +8,13 @@
 </div>
 
 <div class="qr-tag-sheet">
-  <div style="font-size:0.78rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--emerald-700);">
-    BMSIT&amp;M Campus Green Atlas &bull; Yelahanka
+  <div style="font-size:0.78rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--emerald-600);">
+    EcoCanopy &bull; Urban Green Atlas
   </div>
   <div class="mt-1">
-    <span class="code-pill" style="font-size:1.05rem;padding:0.25rem 0.75rem;">{{ tree.tree_code }}</span>
+    <span class="code-pill" style="font-size:1.05rem;padding:0.25rem 0.78rem;">{{ tree.tree_code }}</span>
   </div>
-  <h1 style="margin:0.65rem 0 0.15rem;font-size:1.45rem;color:var(--forest-900);">{{ tree.common_name }}</h1>
+  <h1 style="margin:0.65rem 0 0.15rem;font-size:1.48rem;color:var(--emerald-900);">{{ tree.common_name }}</h1>
   <div style="font-style:italic;color:var(--text-muted);">{{ tree.scientific_name }}</div>
   {% if tree.kannada_name %}
     <div style="font-weight:600;color:var(--emerald-700);margin-top:0.2rem;">{{ tree.kannada_name }}</div>
@@ -28,7 +28,7 @@
     <strong>Zone:</strong> {{ tree.zone_name }} &bull; <strong>Category:</strong> {{ tree.species_category }}<br>
     <strong>GPS:</strong> {{ tree.latitude|num(5) }}, {{ tree.longitude|num(5) }}
   </div>
-  <p class="mt-2 mb-0" style="font-size:0.8rem;color:var(--forest-900);font-weight:600;">
+  <p class="mt-2 mb-0" style="font-size:0.8rem;color:var(--emerald-900);font-weight:600;">
     Scan to inspect ecological benefits, CO2 sequestration, or report a tree health issue.
   </p>
   <div class="text-small text-muted mt-1" style="word-break:break-all;font-size:0.7rem;">{{ profile_url }}</div>

@@ -4,33 +4,31 @@
   "use strict";
 
   document.addEventListener("DOMContentLoaded", function () {
-    var treeData = window.BMSIT.parseJsonScript("tree-profile-data", null);
-    var inspections = window.BMSIT.parseJsonScript("tree-inspections-data", []);
+    var treeData = window.ECOCANOPY.parseJsonScript("tree-profile-data", null);
+    var inspections = window.ECOCANOPY.parseJsonScript("tree-inspections-data", []);
 
-    // 1. Mini Locator Map
     var miniMapEl = document.getElementById("treeMiniMap");
     if (miniMapEl && treeData && typeof L !== "undefined") {
-      var baseLayers = window.BMSIT.createBaseLayers();
+      var baseLayers = window.ECOCANOPY.createBaseLayers();
       var map = L.map("treeMiniMap", {
         center: [treeData.latitude, treeData.longitude],
-        zoom: 18,
+        zoom: 17,
         layers: [baseLayers["Street Map"]],
         scrollWheelZoom: false,
       });
       L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
       L.marker([treeData.latitude, treeData.longitude], {
-        icon: window.BMSIT.makeTreeIcon(treeData.health_status),
+        icon: window.ECOCANOPY.makeTreeIcon(treeData.health_status),
       })
         .addTo(map)
         .bindPopup(
           "<strong>" +
-            window.BMSIT.escapeHtml(treeData.tree_code) +
+            window.ECOCANOPY.escapeHtml(treeData.tree_code) +
             "</strong><br>" +
-            window.BMSIT.escapeHtml(treeData.zone_name)
+            window.ECOCANOPY.escapeHtml(treeData.zone_name)
         );
     }
 
-    // 2. Copy GPS Coordinates button
     var copyBtn = document.getElementById("copyCoordsBtn");
     if (copyBtn && treeData) {
       copyBtn.addEventListener("click", function () {
@@ -46,12 +44,11 @@
       });
     }
 
-    // 3. Before vs After Photo Comparison Switcher
     var beforeSelect = document.getElementById("beforeSelect");
     var afterSelect = document.getElementById("afterSelect");
 
     function badgeClassFor(status) {
-      return "badge badge-" + window.BMSIT.statusClass(status);
+      return "badge badge-" + window.ECOCANOPY.statusClass(status);
     }
 
     function updateComparePane(prefix, insp) {
@@ -61,7 +58,10 @@
       var statusEl = document.getElementById(prefix + "Status");
       var girthEl = document.getElementById(prefix + "Girth");
       var notesEl = document.getElementById(prefix + "Notes");
-      if (img) img.src = insp.photo_url;
+      if (img) {
+        delete img.dataset.fallbackApplied;
+        img.src = insp.photo_url;
+      }
       if (dateEl) dateEl.textContent = insp.inspection_date;
       if (statusEl) {
         statusEl.textContent = insp.health_status;
@@ -91,7 +91,6 @@
     if (beforeSelect) beforeSelect.addEventListener("change", refreshComparison);
     if (afterSelect) afterSelect.addEventListener("change", refreshComparison);
 
-    // 4. Show Loss Reason field inside Log Inspection if user selects No More
     var inspStatus = document.getElementById("insp_health_status");
     var inspLossFields = document.getElementById("inspLossExtra");
     if (inspStatus && inspLossFields) {

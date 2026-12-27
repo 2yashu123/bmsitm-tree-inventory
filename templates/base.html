@@ -6,23 +6,23 @@
   <title>{% block title %}{{ APP_TITLE }}{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   {% block head_extra %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
+<body data-placeholder-url="{{ url_for('static', filename='images/tree-placeholder.svg') }}">
   <header class="site-header no-print">
     <div class="container nav-inner">
       <a class="brand" href="{{ url_for('dashboard') }}">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d1fae5" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#a7f3d0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
             <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
           </svg>
         </span>
         <span class="brand-text">
-          <span class="brand-title">BMSIT&amp;M Tree Inventory</span>
-          <span class="brand-sub">Yelahanka Campus Geotagging &amp; Green Audit</span>
+          <span class="brand-title">EcoCanopy</span>
+          <span class="brand-sub">Urban Tree Health Inventory &amp; Geotagging</span>
         </span>
       </a>
 
@@ -69,7 +69,7 @@
 
   <footer class="site-footer no-print">
     <div class="container footer-inner">
-      <span><strong>BMSIT&amp;M Campus Tree Health Inventory &amp; Geotagging System</strong> &bull; Yelahanka, Bengaluru (13.1339&deg;N, 77.5674&deg;E)</span>
+      <span><strong>EcoCanopy</strong> &mdash; Urban Tree Health Inventory &amp; Geotagging System &bull; Bengaluru ({{ MAP_CENTER_LAT }}&deg;N, {{ MAP_CENTER_LNG }}&deg;E)</span>
       <span>Aligned with UN SDG 11 (Sustainable Cities) &bull; SDG 13 (Climate Action) &bull; SDG 15 (Life on Land)</span>
     </div>
   </footer>

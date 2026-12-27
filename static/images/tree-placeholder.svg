@@ -1,30 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="BMSIT&amp;M Tree Placeholder">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="No tree photograph uploaded yet">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#e8f3ec"/>
-      <stop offset="100%" stop-color="#d2e7da"/>
+      <stop offset="0%" stop-color="#f0f5f2"/>
+      <stop offset="100%" stop-color="#dfe9e3"/>
     </linearGradient>
-    <linearGradient id="canopy1" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#40916c"/>
-      <stop offset="100%" stop-color="#1b4332"/>
-    </linearGradient>
-    <linearGradient id="canopy2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#52b788"/>
-      <stop offset="100%" stop-color="#2d6a4f"/>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f3d2e"/>
+      <stop offset="100%" stop-color="#10b981"/>
     </linearGradient>
   </defs>
-  <rect width="640" height="420" fill="url(#bg)"/>
-  <circle cx="520" cy="84" r="44" fill="#fef3c7" opacity="0.85"/>
-  <path d="M0 326 Q160 296 320 322 T640 314 L640 420 L0 420 Z" fill="#b7e4c7"/>
-  <path d="M0 356 Q200 338 420 360 T640 348 L640 420 L0 420 Z" fill="#74c69d" opacity="0.7"/>
-  <rect x="304" y="232" width="32" height="106" rx="8" fill="#6b4423"/>
-  <path d="M316 250 L282 222" stroke="#6b4423" stroke-width="10" stroke-linecap="round"/>
-  <path d="M324 260 L358 228" stroke="#6b4423" stroke-width="9" stroke-linecap="round"/>
-  <ellipse cx="320" cy="186" rx="108" ry="74" fill="url(#canopy1)"/>
-  <ellipse cx="262" cy="196" rx="58" ry="48" fill="url(#canopy2)"/>
-  <ellipse cx="378" cy="198" rx="54" ry="44" fill="url(#canopy2)"/>
-  <ellipse cx="318" cy="144" rx="68" ry="50" fill="#52b788" opacity="0.78"/>
-  <circle cx="292" cy="142" r="24" fill="#74c69d" opacity="0.45"/>
-  <rect x="196" y="360" width="248" height="36" rx="18" fill="#1b4332" opacity="0.88"/>
-  <text x="320" y="383" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f8f5">No Photo Uploaded Yet</text>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect x="34" y="34" width="732" height="432" rx="20" fill="none" stroke="#b9cec2" stroke-width="2" stroke-dasharray="10 8"/>
+  <g transform="translate(400 226)">
+    <circle cx="0" cy="0" r="46" fill="#ffffff" stroke="#c8dad0" stroke-width="2"/>
+    <path d="M-20 -10 h8 l4 -6 h16 l4 6 h8 a4 4 0 0 1 4 4 v22 a4 4 0 0 1 -4 4 h-40 a4 4 0 0 1 -4 -4 v-22 a4 4 0 0 1 4 -4 z"
+          fill="none" stroke="url(#accent)" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="0" cy="5" r="9" fill="none" stroke="url(#accent)" stroke-width="2.6"/>
+  </g>
+  <text x="400" y="308" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0f3d2e">No Photograph Available</text>
+  <text x="400" y="336" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="500" fill="#52675c">Upload a field image or log a new inspection to capture this tree</text>
 </svg>

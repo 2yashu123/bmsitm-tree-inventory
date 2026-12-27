@@ -4,20 +4,19 @@
   "use strict";
 
   document.addEventListener("DOMContentLoaded", function () {
-    var trees = window.BMSIT.parseJsonScript("dashboard-trees-data", []);
-    var zones = window.BMSIT.parseJsonScript("dashboard-zones-data", []);
-    var summary = window.BMSIT.parseJsonScript("dashboard-summary-data", {});
-    var mapEl = document.getElementById("campusMap");
-    var esc = window.BMSIT.escapeHtml;
+    var trees = window.ECOCANOPY.parseJsonScript("dashboard-trees-data", []);
+    var zones = window.ECOCANOPY.parseJsonScript("dashboard-zones-data", []);
+    var summary = window.ECOCANOPY.parseJsonScript("dashboard-summary-data", {});
+    var mapEl = document.getElementById("urbanMap");
+    var esc = window.ECOCANOPY.escapeHtml;
+    var placeholder = document.body.getAttribute("data-placeholder-url") || "";
 
-    // -----------------------------------------------------------------------
     // 1. Interactive Leaflet GIS Map
-    // -----------------------------------------------------------------------
     if (mapEl && typeof L !== "undefined") {
-      var baseLayers = window.BMSIT.createBaseLayers();
-      var map = L.map("campusMap", {
-        center: window.BMSIT.CAMPUS_CENTER,
-        zoom: 17,
+      var baseLayers = window.ECOCANOPY.createBaseLayers();
+      var map = L.map("urbanMap", {
+        center: window.ECOCANOPY.MAP_CENTER,
+        zoom: 16,
         layers: [baseLayers["Street Map"]],
       });
       L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
@@ -43,7 +42,6 @@
         var shownTrees = 0;
         var shownZones = 0;
 
-        // Trees
         if (statusVal !== "Replanting Zones") {
           trees.forEach(function (t) {
             if (statusVal !== "All" && t.health_status !== statusVal) return;
@@ -63,9 +61,9 @@
               if (hay.indexOf(q) === -1) return;
             }
 
-            var sCls = window.BMSIT.statusClass(t.health_status);
+            var sCls = window.ECOCANOPY.statusClass(t.health_status);
             var marker = L.marker([t.latitude, t.longitude], {
-              icon: window.BMSIT.makeTreeIcon(t.health_status),
+              icon: window.ECOCANOPY.makeTreeIcon(t.health_status),
             });
 
             var lossBlock = t.is_lost
@@ -76,6 +74,7 @@
               : "";
 
             var co2Label = t.is_lost ? "Carbon Lost" : "CO2 Sequestered";
+            var imgSrc = t.photo_url || placeholder;
             var popupHtml =
               '<div class="map-popup">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
@@ -96,10 +95,10 @@
               (t.kannada_name ? " • " + esc(t.kannada_name) : "") +
               "</p>" +
               '<img class="map-popup-img" src="' +
-              esc(t.photo_url) +
+              esc(imgSrc) +
               '" alt="' +
               esc(t.common_name) +
-              '">' +
+              '" loading="lazy">' +
               lossBlock +
               "<p><strong>Zone:</strong> " +
               esc(t.zone_name) +
@@ -113,7 +112,7 @@
                 maximumFractionDigits: 1,
               }) +
               " kg CO2</p>" +
-              '<div style="margin-top:8px;">' +
+              '<div style="margin-top:9px;">' +
               '<a class="btn btn-primary btn-sm" style="width:100%;color:#fff;" href="' +
               esc(t.profile_url) +
               '">Open Tree Profile &amp; QR</a>' +
@@ -126,13 +125,9 @@
           });
         }
 
-        // Replanting Zones (shown when All or Replanting Zones is selected)
         if (statusVal === "All" || statusVal === "Replanting Zones") {
           zones.forEach(function (z) {
-            if (catVal !== "All" && statusVal === "All") {
-              // Keep replanting zones hidden when filtering strictly by a tree species category
-              return;
-            }
+            if (catVal !== "All" && statusVal === "All") return;
             if (zoneVal !== "All" && z.zone_name !== zoneVal) return;
             if (q) {
               var zHay = [
@@ -149,7 +144,7 @@
             }
 
             var zMarker = L.marker([z.latitude, z.longitude], {
-              icon: window.BMSIT.makeZoneIcon(),
+              icon: window.ECOCANOPY.makeZoneIcon(),
             });
 
             var originText = z.previous_tree_code
@@ -201,9 +196,9 @@
         }
 
         if (autoFit && bounds.length > 0) {
-          map.fitBounds(bounds, { padding: [38, 38], maxZoom: 18 });
+          map.fitBounds(bounds, { padding: [42, 42], maxZoom: 17 });
         } else if (autoFit) {
-          map.setView(window.BMSIT.CAMPUS_CENTER, 17);
+          map.setView(window.ECOCANOPY.MAP_CENTER, 16);
         }
       }
 
@@ -232,9 +227,7 @@
         '<div class="map-fallback"><strong>Interactive Map Offline</strong><br>Connect to the internet to load Leaflet.js map tiles. All tree records and metrics remain available below.</div>';
     }
 
-    // -----------------------------------------------------------------------
     // 2. Chart.js Analytics Charts
-    // -----------------------------------------------------------------------
     if (typeof Chart !== "undefined") {
       var speciesCanvas = document.getElementById("speciesChart");
       var speciesCounts = summary.species_counts || {};
@@ -250,17 +243,17 @@
             datasets: [
               {
                 data: speciesValues,
-                backgroundColor: ["#1b4332", "#40916c", "#0f766e", "#d97706"],
+                backgroundColor: ["#0f3d2e", "#10b981", "#0f766e", "#f59e0b"],
                 borderColor: "#ffffff",
                 borderWidth: 3,
-                hoverOffset: 6,
+                hoverOffset: 7,
               },
             ],
           },
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            cutout: "60%",
+            cutout: "62%",
             plugins: {
               legend: {
                 position: "bottom",
@@ -284,8 +277,8 @@
               {
                 label: "Trees",
                 data: hData.values,
-                backgroundColor: ["#16a34a", "#d97706", "#dc2626", "#1f2937"],
-                borderRadius: 8,
+                backgroundColor: ["#10b981", "#f59e0b", "#dc2626", "#1f2937"],
+                borderRadius: 9,
                 maxBarThickness: 58,
               },
             ],

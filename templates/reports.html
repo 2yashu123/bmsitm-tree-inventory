@@ -3,20 +3,20 @@
 
 {% block content %}
 <!-- Print-Only Formal Header -->
-<div class="print-only" style="border-bottom:3px solid #1b4332;padding-bottom:8pt;margin-bottom:12pt;">
-  <h1 style="margin:0;color:#1b4332;font-size:18pt;">BMSIT&amp;M Campus Tree Health Inventory &amp; Green Audit Report</h1>
+<div class="print-only" style="border-bottom:3px solid #0f3d2e;padding-bottom:8pt;margin-bottom:12pt;">
+  <h1 style="margin:0;color:#0f3d2e;font-size:18pt;">EcoCanopy &mdash; Urban Tree Health Inventory &amp; Green Audit Report</h1>
   <p style="margin:4pt 0 0;font-size:9.5pt;color:#444;">
-    BMS Institute of Technology &amp; Management, Yelahanka, Bengaluru (13.1339&deg;N, 77.5674&deg;E) &bull; Generated: {{ generated_on }}
+    Bengaluru Urban Green Atlas (Cubbon Park / MG Road Area, {{ MAP_CENTER_LAT }}&deg;N, {{ MAP_CENTER_LNG }}&deg;E) &bull; Generated: {{ generated_on }}
   </p>
 </div>
 
-<div class="card-header section-gap no-print" style="margin-bottom:1.1rem;">
+<div class="card-header section-gap no-print" style="margin-bottom:1.15rem;">
   <div>
-    <h1 class="card-title" style="font-size:1.5rem;">Reports, Audit Logs &amp; CSV/Excel Export</h1>
-    <p class="card-subtitle">Filter inventory records, export UTF-8 Excel-compatible CSVs (Kannada script preserved), or print the SDG-aligned campus audit.</p>
+    <h1 class="card-title" style="font-size:1.55rem;">Reports, Audit Logs &amp; CSV/Excel Export</h1>
+    <p class="card-subtitle">Filter inventory records, export UTF-8 Excel-compatible CSVs (local scripts preserved), or print the SDG-aligned urban canopy audit.</p>
   </div>
   <div class="flex-wrap">
-    <button type="button" class="btn btn-primary" onclick="window.print()">Print Campus Audit Report</button>
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print Urban Audit Report</button>
     <a class="btn btn-emerald" href="{{ url_for('export_trees_csv', category=filters.category, status=filters.status, zone=filters.zone, q=filters.q) }}">Export Filtered Trees CSV</a>
     <a class="btn btn-outline" href="{{ url_for('export_lost_csv') }}">Lost Trees CSV</a>
     <a class="btn btn-outline" href="{{ url_for('export_replanting_csv') }}">Replanting Plan CSV</a>
@@ -28,7 +28,7 @@
   <div class="sdg-card sdg-11">
     <div class="sdg-num">UN SDG 11</div>
     <h4>Sustainable Cities &amp; Communities</h4>
-    <p>{{ summary.active_trees }} active geotagged trees and {{ summary.pending_replanting_zones }} planned replanting zones strengthen urban campus resilience against heat &amp; PM2.5 dust.</p>
+    <p>{{ summary.active_trees }} active geotagged trees and {{ summary.pending_replanting_zones }} planned replanting zones strengthen urban resilience against heat &amp; PM2.5 dust.</p>
   </div>
   <div class="sdg-card sdg-13">
     <div class="sdg-num">UN SDG 13</div>
@@ -66,7 +66,7 @@
     </div>
 
     <div class="filter-field">
-      <label for="rep_zone">Campus Zone</label>
+      <label for="rep_zone">Urban Zone</label>
       <select id="rep_zone" name="zone" class="form-select">
         <option value="All" {% if filters.zone == 'All' %}selected{% endif %}>All Zones</option>
         {% for z in available_zones %}
@@ -77,7 +77,7 @@
 
     <div class="filter-field grow">
       <label for="rep_q">Search</label>
-      <input type="search" id="rep_q" name="q" class="form-control" value="{{ filters.q }}" placeholder="Code, common/scientific/Kannada name...">
+      <input type="search" id="rep_q" name="q" class="form-control" value="{{ filters.q }}" placeholder="Code, common/scientific/local name...">
     </div>
 
     <button type="submit" class="btn btn-primary">Apply Filters</button>
@@ -89,7 +89,7 @@
 <section class="card section-gap">
   <div class="card-header">
     <div>
-      <h2 class="card-title">1. Full Campus Tree Inventory ({{ filtered_trees|length }} matching)</h2>
+      <h2 class="card-title">1. Full Urban Tree Inventory ({{ filtered_trees|length }} matching)</h2>
       <p class="card-subtitle">Complete botanical, measurement, biomass, and CO2 sequestration ledger.</p>
     </div>
   </div>
@@ -99,7 +99,7 @@
         <thead>
           <tr>
             <th>Code</th>
-            <th>Common / Scientific / Kannada</th>
+            <th>Common / Scientific / Local</th>
             <th>Category</th>
             <th>Zone &amp; Micro-Env</th>
             <th>Girth / Ht</th>
@@ -194,7 +194,7 @@
   <div class="card-header">
     <div>
       <h2 class="card-title">3. Recommended Replanting &amp; Plantation List ({{ planting_zones|length }})</h2>
-      <p class="card-subtitle">Site-tailored Bengaluru / Deccan Plateau native species queue for campus green-cover recovery.</p>
+      <p class="card-subtitle">Site-tailored Bengaluru / Deccan Plateau native species queue for urban green-cover recovery.</p>
     </div>
   </div>
   {% if planting_zones %}
@@ -239,7 +239,7 @@
 
 <!-- Print-only Signature Footer -->
 <div class="print-signatures">
-  <div>Prepared by: ___________________________<br>Sustainability / Eco-Club Coordinator</div>
-  <div>Verified by: ___________________________<br>Campus Estate Office, BMSIT&amp;M</div>
+  <div>Prepared by: ___________________________<br>Urban Forestry / Sustainability Coordinator</div>
+  <div>Verified by: ___________________________<br>Parks &amp; Green Cover Office, EcoCanopy</div>
 </div>
 {% endblock %}

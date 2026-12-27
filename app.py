@@ -1,8 +1,8 @@
-"""BMSIT&M Campus Tree Health Inventory & Geotagging System.
+"""EcoCanopy — Urban Tree Health Inventory & Geotagging System.
 
 Flask + SQLite application with Leaflet.js GIS mapping, QR code generation,
-scientific CO2 sequestration calculations, and rule-based Deccan Plateau
-replanting recommendations.
+scientific CO2 sequestration calculations, real-world photographic health
+timelines, and rule-based Deccan Plateau replanting recommendations.
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ from flask import (
     request,
     url_for,
 )
-from PIL import Image, ImageDraw, ImageFont
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
@@ -46,13 +45,14 @@ UPLOAD_FOLDER = os.path.join(STATIC_DIR, "uploads")
 QR_FOLDER = os.path.join(STATIC_DIR, "qrcodes")
 PLACEHOLDER_REL = "images/tree-placeholder.svg"
 
-# Ensure required runtime directories always exist.
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(QR_FOLDER, exist_ok=True)
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
-CAMPUS_CENTER_LAT = 13.1339
-CAMPUS_CENTER_LNG = 77.5674
+
+# Default map center: Cubbon Park / MG Road area, Bengaluru
+MAP_CENTER_LAT = 12.9763
+MAP_CENTER_LNG = 77.5929
 
 SPECIES_CATEGORIES = ["Native", "Exotic", "Medicinal", "Ornamental"]
 HEALTH_STATUSES = [
@@ -70,7 +70,7 @@ LOST_STATUS = "No More (Removed/Fallen)"
 LOSS_REASONS = [
     "Storm Damage",
     "Disease/Rot",
-    "Campus Construction",
+    "Urban Construction",
     "Old Age",
     "Root Instability",
     "Drought / Heat Stress",
@@ -84,7 +84,7 @@ MICRO_ENVIRONMENTS = [
 ]
 AIR_QUALITY_CONTEXTS = [
     "High PM2.5 / Vehicle Exhaust",
-    "Moderate Campus Air",
+    "Moderate Urban Air",
     "Heat Island / High UV",
 ]
 ISSUE_TYPES = [
@@ -95,21 +95,21 @@ ISSUE_TYPES = [
     "Other",
 ]
 COMMON_ZONES = [
-    "Main Block",
-    "Admin Lawn",
-    "Hostel Road",
-    "Roadside Gate",
-    "Library Courtyard",
-    "Sports Complex Edge",
-    "Low-Lying Retention Basin",
-    "Auditorium South Lawn",
-    "Parking Bay",
+    "Central Botanical Lawn",
+    "North Avenue Roadside",
+    "East Lakefront Walk",
+    "South Heritage Grove",
+    "West Courtyard",
 ]
+
+LEGACY_SAMPLE_CODES = [f"BMS-T{i:03d}" for i in range(1, 9)]
+CURRENT_SAMPLE_CODES = [f"TREE-{i:03d}" for i in range(1, 9)]
+LEGACY_SAMPLE_GAP_NAMES = ["Main Gate West Median", "Auditorium South Lawn"]
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.config["SECRET_KEY"] = os.environ.get(
-    "SECRET_KEY", "bmsitm-tree-inventory-2026-secret"
+    "SECRET_KEY", "ecocanopy-urban-tree-inventory-2026-secret"
 )
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB uploads
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
@@ -269,8 +269,8 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
         "label": "High APTI Pollution & Dust Mitigation",
         "summary": (
             "High Air Pollution Tolerance Index (APTI) native species selected "
-            "for dense, dust-trapping leaf surfaces, particulate capture, and "
-            "strong oxygen output along Yelahanka roadside corridors."
+            "for dense, dust-trapping leaf surfaces, PM2.5 capture, and strong "
+            "oxygen output along busy urban avenues."
         ),
         "species": [
             {
@@ -280,7 +280,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "apti_rating": "Very High APTI",
                 "benefit": (
                     "Heart-shaped glossy leaves trap fine PM2.5 dust and emit "
-                    "sustained oxygen; sacred keystone species for birds."
+                    "sustained oxygen; keystone habitat species for urban birds."
                 ),
             },
             {
@@ -299,7 +299,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "kannada_name": "Honge",
                 "apti_rating": "High APTI",
                 "benefit": (
-                    "Bengaluru avenue classic with high dust-retention foliage, "
+                    "Bengaluru avenue classic with dust-retention foliage, "
                     "nitrogen-fixing roots, and tolerance to compacted roadside soil."
                 ),
             },
@@ -319,7 +319,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
         "label": "Broad-Canopy Shade & Urban Cooling",
         "summary": (
             "Wide-crowned shade and cooling trees ideal for open sunny lawns "
-            "and high-UV campus zones to reduce surface heat-island temperatures."
+            "and high-UV urban heat-island corridors."
         ),
         "species": [
             {
@@ -339,7 +339,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "apti_rating": "High Drought Tolerance",
                 "benefit": (
                     "Dense evergreen foliage resists high UV and Deccan heat, "
-                    "supporting long-term carbon sequestration and campus biodiversity."
+                    "supporting long-term carbon sequestration and biodiversity."
                 ),
             },
             {
@@ -348,8 +348,8 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "kannada_name": "Nerale",
                 "apti_rating": "High Shade & Carbon",
                 "benefit": (
-                    "Deep cool canopy with fruit-bearing value for campus birds "
-                    "and pollinators; strong tolerance to sunny red-soil plots."
+                    "Deep cool canopy with fruit-bearing value for birds and "
+                    "pollinators; strong tolerance to sunny red-soil plots."
                 ),
             },
             {
@@ -368,7 +368,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
         "label": "Medicinal & Flowering Courtyard Natives",
         "summary": (
             "Medium-canopy fragrant and medicinal native species suited to "
-            "shaded, moist academic courtyards with filtered sunlight."
+            "shaded, moist courtyards with filtered sunlight."
         ),
         "species": [
             {
@@ -377,7 +377,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "kannada_name": "Sampige",
                 "apti_rating": "Medium Canopy",
                 "benefit": (
-                    "Bengaluru heritage tree prized for fragrant blossoms, "
+                    "Heritage flowering tree prized for fragrant blossoms, "
                     "moist-soil adaptability, and serene courtyard cooling."
                 ),
             },
@@ -436,7 +436,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "kannada_name": "Neeru Hatti",
                 "apti_rating": "Riparian Specialist",
                 "benefit": (
-                    "Rapidly establishes along drainage basins and moist edges, "
+                    "Rapidly establishes along lakefronts and moist edges, "
                     "filtering stormwater runoff and preventing erosion."
                 ),
             },
@@ -447,7 +447,7 @@ RECOMMENDATION_CATALOG: dict[str, dict[str, Any]] = {
                 "apti_rating": "Rapid Bio-Filter",
                 "benefit": (
                     "Ultra-fast carbon absorption and fibrous root mats that "
-                    "soak excess standing water in low-lying campus zones."
+                    "soak excess standing water in low-lying urban zones."
                 ),
             },
         ],
@@ -502,7 +502,7 @@ def recommend_replacement_trees(
 
     return {
         "micro_environment": micro or "Open Sunny Lawn",
-        "air_quality_context": air or "Moderate Campus Air",
+        "air_quality_context": air or "Moderate Urban Air",
         "matched_labels": matched_labels,
         "rationale": " ".join(rationale_parts),
         "species": species_list,
@@ -517,12 +517,20 @@ def infer_air_quality_from_micro(micro_environment: str | None) -> str:
         return "High PM2.5 / Vehicle Exhaust"
     if micro == "Open Sunny Lawn":
         return "Heat Island / High UV"
-    return "Moderate Campus Air"
+    return "Moderate Urban Air"
 
 
 # ---------------------------------------------------------------------------
-# File Upload, QR Generation & Media Helpers
+# File Upload, Media URL Resolver & QR Generation Helpers
 # ---------------------------------------------------------------------------
+
+
+def is_external_url(path: str | None) -> bool:
+    """Return True if path is an external HTTP/HTTPS image URL."""
+    if not path:
+        return False
+    lower = str(path).strip().lower()
+    return lower.startswith("https://") or lower.startswith("http://")
 
 
 def allowed_file(filename: str) -> bool:
@@ -555,9 +563,12 @@ def save_uploaded_photo(file_storage: Any) -> str:
 
 
 def resolve_static_media_url(rel_path: str | None) -> str:
-    """Return URL for a static media path, falling back cleanly if missing."""
+    """Return URL for either an external HTTPS photo or a local static upload."""
     if rel_path:
-        normalized = str(rel_path).replace("\\", "/").lstrip("/")
+        raw = str(rel_path).strip()
+        if is_external_url(raw):
+            return raw
+        normalized = raw.replace("\\", "/").lstrip("/")
         if ".." not in normalized:
             abs_target = os.path.normpath(os.path.join(STATIC_DIR, normalized))
             if abs_target.startswith(os.path.normpath(STATIC_DIR)) and os.path.isfile(
@@ -570,6 +581,8 @@ def resolve_static_media_url(rel_path: str | None) -> str:
 def file_exists_in_static(rel_path: str | None) -> bool:
     if not rel_path:
         return False
+    if is_external_url(rel_path):
+        return True
     normalized = str(rel_path).replace("\\", "/").lstrip("/")
     if ".." in normalized:
         return False
@@ -605,21 +618,21 @@ def generate_tree_qr(tree_id: int, tree_code: str, base_url: str | None = None) 
     )
     qr.add_data(target_url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="#1b4332", back_color="white").convert("RGB")
+    img = qr.make_image(fill_color="#0f3d2e", back_color="white").convert("RGB")
     img.save(full_path)
     return f"qrcodes/{filename}"
 
 
 def generate_next_tree_code(conn: sqlite3.Connection) -> str:
-    """Return the next sequential BMS-TXXX identifier safely."""
+    """Return the next sequential TREE-XXX identifier safely."""
     rows = conn.execute("SELECT tree_code FROM trees").fetchall()
     max_num = 0
     for row in rows:
-        code = str(row["tree_code"] or "")
-        match = re.search(r"(\d+)$", code)
+        code = str(row["tree_code"] or "").strip()
+        match = re.match(r"^TREE-(\d+)$", code, flags=re.IGNORECASE)
         if match:
             max_num = max(max_num, int(match.group(1)))
-    return f"BMS-T{max_num + 1:03d}"
+    return f"TREE-{max_num + 1:03d}"
 
 
 def mark_tree_as_lost(
@@ -701,9 +714,9 @@ def mark_tree_as_lost(
             WHERE id = ?
             """,
             (
-                tree["zone_name"] or "Campus Loss Site",
-                safe_float(tree["latitude"], CAMPUS_CENTER_LAT),
-                safe_float(tree["longitude"], CAMPUS_CENTER_LNG),
+                tree["zone_name"] or "Urban Loss Site",
+                safe_float(tree["latitude"], MAP_CENTER_LAT),
+                safe_float(tree["longitude"], MAP_CENTER_LNG),
                 tree["micro_environment"],
                 clean_air,
                 rec["recommended_species_text"],
@@ -722,9 +735,9 @@ def mark_tree_as_lost(
             VALUES (?, ?, ?, ?, ?, 'Lost Tree Replacement', ?, ?, 'High', ?)
             """,
             (
-                tree["zone_name"] or "Campus Loss Site",
-                safe_float(tree["latitude"], CAMPUS_CENTER_LAT),
-                safe_float(tree["longitude"], CAMPUS_CENTER_LNG),
+                tree["zone_name"] or "Urban Loss Site",
+                safe_float(tree["latitude"], MAP_CENTER_LAT),
+                safe_float(tree["longitude"], MAP_CENTER_LNG),
                 tree["micro_environment"],
                 clean_air,
                 tree["tree_code"],
@@ -742,12 +755,12 @@ def enrich_tree_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data = dict(row)
     data["girth_cm"] = safe_float(data.get("girth_cm"))
     data["height_m"] = safe_float(data.get("height_m"))
-    data["latitude"] = safe_float(data.get("latitude"), CAMPUS_CENTER_LAT)
-    data["longitude"] = safe_float(data.get("longitude"), CAMPUS_CENTER_LNG)
+    data["latitude"] = safe_float(data.get("latitude"), MAP_CENTER_LAT)
+    data["longitude"] = safe_float(data.get("longitude"), MAP_CENTER_LNG)
     data["common_name"] = data.get("common_name") or "Unnamed Tree"
     data["scientific_name"] = data.get("scientific_name") or "Unidentified"
     data["kannada_name"] = data.get("kannada_name") or ""
-    data["zone_name"] = data.get("zone_name") or "General Campus"
+    data["zone_name"] = data.get("zone_name") or "Central Botanical Lawn"
     data["ecological_uses"] = data.get("ecological_uses") or ""
     data["loss_reason"] = data.get("loss_reason") or ""
     data["loss_date"] = data.get("loss_date") or ""
@@ -766,7 +779,7 @@ def enrich_tree_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def compute_campus_summary(
+def compute_canopy_summary(
     trees: list[dict[str, Any]],
     planting_zones: list[dict[str, Any]],
     pending_reports_count: int = 0,
@@ -834,149 +847,6 @@ def compute_campus_summary(
 
 
 # ---------------------------------------------------------------------------
-# Sample Illustration Generator (Offline-Safe Realistic Mock Photos)
-# ---------------------------------------------------------------------------
-
-
-def _create_sample_snapshot_png(
-    filename: str,
-    title: str,
-    subtitle: str,
-    status: str,
-    snapshot_label: str,
-    canopy_scale: float = 1.0,
-) -> str:
-    """Create a crisp botanical illustration PNG for sample Before/After comparison."""
-    os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-    full_path = os.path.join(UPLOAD_FOLDER, filename)
-    if os.path.isfile(full_path):
-        return f"uploads/{filename}"
-
-    width, height = 640, 420
-    palettes = {
-        "Healthy": {
-            "sky_top": (214, 240, 224),
-            "sky_bot": (239, 248, 242),
-            "ground": (116, 198, 157),
-            "hill": (149, 213, 178),
-            "leaf_dark": (27, 67, 50),
-            "leaf_mid": (45, 106, 79),
-            "leaf_light": (82, 183, 136),
-            "badge": (27, 67, 50),
-        },
-        "Needs Attention": {
-            "sky_top": (254, 243, 199),
-            "sky_bot": (255, 251, 235),
-            "ground": (196, 181, 120),
-            "hill": (219, 207, 150),
-            "leaf_dark": (146, 64, 14),
-            "leaf_mid": (180, 83, 9),
-            "leaf_light": (217, 119, 6),
-            "badge": (180, 83, 9),
-        },
-        "Critical / Dry": {
-            "sky_top": (254, 226, 226),
-            "sky_bot": (255, 241, 242),
-            "ground": (196, 155, 120),
-            "hill": (216, 184, 150),
-            "leaf_dark": (127, 29, 29),
-            "leaf_mid": (153, 27, 27),
-            "leaf_light": (194, 65, 12),
-            "badge": (153, 27, 27),
-        },
-        LOST_STATUS: {
-            "sky_top": (229, 231, 235),
-            "sky_bot": (243, 244, 246),
-            "ground": (156, 163, 175),
-            "hill": (186, 191, 198),
-            "leaf_dark": (55, 65, 81),
-            "leaf_mid": (75, 85, 99),
-            "leaf_light": (107, 114, 128),
-            "badge": (31, 41, 55),
-        },
-    }
-    p = palettes.get(status, palettes["Healthy"])
-
-    img = Image.new("RGB", (width, height), p["sky_bot"])
-    draw = ImageDraw.Draw(img)
-
-    # Vertical sky gradient
-    for y in range(320):
-        t = y / 320.0
-        r = int(p["sky_top"][0] * (1 - t) + p["sky_bot"][0] * t)
-        g = int(p["sky_top"][1] * (1 - t) + p["sky_bot"][1] * t)
-        b = int(p["sky_top"][2] * (1 - t) + p["sky_bot"][2] * t)
-        draw.line([(0, y), (width, y)], fill=(r, g, b))
-
-    # Sun / cloud accent
-    if status != LOST_STATUS:
-        draw.ellipse((496, 36, 580, 120), fill=(255, 247, 204))
-
-    # Campus ground hills
-    draw.ellipse((-80, 276, 440, 440), fill=p["hill"])
-    draw.ellipse((240, 268, 760, 450), fill=p["ground"])
-    draw.rectangle((0, 326, width, height), fill=p["ground"])
-
-    cx = 320
-    if status == LOST_STATUS:
-        # Fallen trunk / stump illustration for historical loss record
-        draw.rectangle((245, 274, 290, 338), fill=(92, 61, 36))
-        draw.ellipse((245, 266, 290, 286), fill=(196, 155, 114))
-        draw.polygon(
-            [(298, 306), (488, 286), (496, 316), (304, 334)],
-            fill=(107, 72, 42),
-        )
-        draw.line([(468, 290), (506, 264)], fill=(92, 61, 36), width=8)
-        draw.line([(450, 312), (498, 326)], fill=(92, 61, 36), width=6)
-        # Subtle cross marker badge on ground
-        draw.ellipse((502, 232, 548, 278), fill=(31, 41, 55))
-        draw.line([(514, 244), (536, 266)], fill=(255, 255, 255), width=4)
-        draw.line([(536, 244), (514, 266)], fill=(255, 255, 255), width=4)
-    else:
-        # Living tree trunk and layered canopy
-        trunk_w = int(26 * canopy_scale)
-        draw.rectangle((cx - trunk_w // 2, 224, cx + trunk_w // 2, 336), fill=(101, 67, 33))
-        draw.line([(cx - 4, 250), (cx - 44, 212)], fill=(101, 67, 33), width=8)
-        draw.line([(cx + 4, 256), (cx + 48, 216)], fill=(101, 67, 33), width=8)
-
-        rx = int(112 * canopy_scale)
-        ry = int(76 * canopy_scale)
-        draw.ellipse((cx - rx, 178 - ry, cx + rx, 178 + ry), fill=p["leaf_dark"])
-        draw.ellipse(
-            (cx - int(rx * 1.08), 184 - int(ry * 0.65), cx - int(rx * 0.08), 184 + int(ry * 0.65)),
-            fill=p["leaf_mid"],
-        )
-        draw.ellipse(
-            (cx + int(rx * 0.06), 188 - int(ry * 0.6), cx + int(rx * 1.06), 188 + int(ry * 0.6)),
-            fill=p["leaf_mid"],
-        )
-        draw.ellipse(
-            (cx - int(rx * 0.62), 144 - int(ry * 0.68), cx + int(rx * 0.62), 144 + int(ry * 0.6)),
-            fill=p["leaf_light"],
-        )
-
-    # Bottom caption strip
-    draw.rectangle((0, 344, width, height), fill=(20, 36, 29))
-    font_lg = ImageFont.load_default()
-    font_sm = ImageFont.load_default()
-    try:
-        font_lg = ImageFont.truetype("arial.ttf", 20)
-        font_sm = ImageFont.truetype("arial.ttf", 14)
-    except OSError:
-        pass
-
-    draw.text((22, 355), title, fill=(255, 255, 255), font=font_lg)
-    draw.text((22, 384), subtitle, fill=(209, 250, 229), font=font_sm)
-
-    # Top-left snapshot tag
-    draw.rounded_rectangle((18, 18, 258, 52), radius=10, fill=p["badge"])
-    draw.text((30, 27), snapshot_label, fill=(255, 255, 255), font=font_sm)
-
-    img.save(full_path, format="PNG")
-    return f"uploads/{filename}"
-
-
-# ---------------------------------------------------------------------------
 # Template Context & Filters
 # ---------------------------------------------------------------------------
 
@@ -1013,9 +883,9 @@ def inject_globals() -> dict[str, Any]:
         pending_reports = 0
 
     return {
-        "APP_TITLE": "BMSIT&M Campus Tree Health Inventory & Geotagging System",
-        "CAMPUS_CENTER_LAT": CAMPUS_CENTER_LAT,
-        "CAMPUS_CENTER_LNG": CAMPUS_CENTER_LNG,
+        "APP_TITLE": "EcoCanopy — Urban Tree Health Inventory & Geotagging System",
+        "MAP_CENTER_LAT": MAP_CENTER_LAT,
+        "MAP_CENTER_LNG": MAP_CENTER_LNG,
         "SPECIES_CATEGORIES": SPECIES_CATEGORIES,
         "HEALTH_STATUSES": HEALTH_STATUSES,
         "ACTIVE_HEALTH_STATUSES": ACTIVE_HEALTH_STATUSES,
@@ -1043,7 +913,7 @@ def handle_404(_err: Any) -> tuple[str, int]:
             "error.html",
             code=404,
             title="Page or Record Not Found",
-            message="The requested campus tree record or page could not be found.",
+            message="The requested urban tree record or page could not be found.",
         ),
         404,
     )
@@ -1076,7 +946,7 @@ def handle_500(_err: Any) -> tuple[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# Routes: Dashboard & Sample Data Seeder
+# Routes: Dashboard & Real-Photo Sample Data Seeder
 # ---------------------------------------------------------------------------
 
 
@@ -1096,14 +966,14 @@ def dashboard() -> str:
     trees = [enrich_tree_row(r) for r in raw_trees]
     zones = [dict(z) for z in raw_zones]
     for z in zones:
-        z["latitude"] = safe_float(z.get("latitude"), CAMPUS_CENTER_LAT)
-        z["longitude"] = safe_float(z.get("longitude"), CAMPUS_CENTER_LNG)
+        z["latitude"] = safe_float(z.get("latitude"), MAP_CENTER_LAT)
+        z["longitude"] = safe_float(z.get("longitude"), MAP_CENTER_LNG)
         z["rec_detail"] = recommend_replacement_trees(
             z.get("micro_environment"), z.get("air_quality_context")
         )
 
     pending_reports_count = int(pending_reports_row["cnt"]) if pending_reports_row else 0
-    summary = compute_campus_summary(trees, zones, pending_reports_count)
+    summary = compute_canopy_summary(trees, zones, pending_reports_count)
 
     map_trees = [
         {
@@ -1161,11 +1031,12 @@ def dashboard() -> str:
 
 @app.route("/load-sample-data", methods=["POST"])
 def load_sample_data() -> Response:
-    """Populate 8 realistic BMSIT&M Yelahanka trees, inspections, alerts, and zones."""
+    """Refresh sample urban forest records using verified real Wikimedia photography."""
     base_url = request.host_url.rstrip("/")
+
     sample_trees = [
         {
-            "tree_code": "BMS-T001",
+            "tree_code": "TREE-001",
             "common_name": "Peepal / Sacred Fig",
             "scientific_name": "Ficus religiosa",
             "kannada_name": "ಅರಳಿ ಮರ (Arali Mara)",
@@ -1175,21 +1046,33 @@ def load_sample_data() -> Response:
             "health_status": "Healthy",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13455,
-            "longitude": 77.56805,
-            "zone_name": "Roadside Gate",
+            "latitude": 12.97765,
+            "longitude": 77.59340,
+            "zone_name": "North Avenue Roadside",
             "micro_environment": "High Dust / Roadside Pollution",
             "ecological_uses": (
-                "Keystone biodiversity tree; high PM2.5 dust capture along "
-                "Doddaballapur Main Road; sustained oxygen release."
+                "Keystone biodiversity tree; high PM2.5 dust capture along busy "
+                "urban arterial corridors; sustained oxygen release."
             ),
             "inspections": [
-                ("2025-11-12", "Healthy", 209.0, "Baseline monsoon audit. Strong aerial canopy near main entrance gate.", 0.90),
-                ("2026-08-22", "Healthy", 215.0, "Thriving foliage despite roadside traffic dust; trunk collar clear.", 1.00),
+                (
+                    "2025-11-12",
+                    "Healthy",
+                    209.0,
+                    "Baseline monsoon audit. Strong wide canopy shielding the pedestrian avenue.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/Old_Peepal_tree_%28Ficus_religiosa%29_at_Kummaripalem_01.jpg/960px-Old_Peepal_tree_%28Ficus_religiosa%29_at_Kummaripalem_01.jpg",
+                ),
+                (
+                    "2026-08-22",
+                    "Healthy",
+                    215.0,
+                    "Thriving lush foliage despite roadside dust; root collar clear and vigorous.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Bodhi_Baum_%28Ficus_religiosa%29.jpg/960px-Bodhi_Baum_%28Ficus_religiosa%29.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T002",
+            "tree_code": "TREE-002",
             "common_name": "Neem",
             "scientific_name": "Azadirachta indica",
             "kannada_name": "ಬೇವಿನ ಮರ (Bevina Mara)",
@@ -1199,21 +1082,33 @@ def load_sample_data() -> Response:
             "health_status": "Healthy",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13412,
-            "longitude": 77.56758,
-            "zone_name": "Main Block",
+            "latitude": 12.97655,
+            "longitude": 77.59265,
+            "zone_name": "Central Botanical Lawn",
             "micro_environment": "High Dust / Roadside Pollution",
             "ecological_uses": (
-                "Medicinal antibacterial foliage; natural air purifier and "
-                "shade buffer beside Main Academic Block corridor."
+                "Medicinal antibacterial foliage; natural urban air purifier "
+                "and resilient shade buffer near central pathways."
             ),
             "inspections": [
-                ("2025-10-05", "Healthy", 144.0, "Balanced branching and vigorous post-monsoon flush.", 0.88),
-                ("2026-09-14", "Healthy", 148.0, "No pest damage detected; good leaf density.", 0.96),
+                (
+                    "2025-10-05",
+                    "Healthy",
+                    144.0,
+                    "Balanced branching structure and healthy post-monsoon leaf flush.",
+                    "https://upload.wikimedia.org/wikipedia/commons/7/7d/Azadirachta_indica_-_Neem_tree-_Arusha_Botanical_Garden_1.jpg",
+                ),
+                (
+                    "2026-09-14",
+                    "Healthy",
+                    148.0,
+                    "Full dense evergreen crown with zero pest or fungal damage detected.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bf/Neem-Tree.jpg/960px-Neem-Tree.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T003",
+            "tree_code": "TREE-003",
             "common_name": "Rain Tree",
             "scientific_name": "Samanea saman",
             "kannada_name": "ಮಳೆ ಮರ (Male Mara)",
@@ -1223,22 +1118,34 @@ def load_sample_data() -> Response:
             "health_status": "Healthy",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13372,
-            "longitude": 77.56724,
-            "zone_name": "Admin Lawn",
+            "latitude": 12.97610,
+            "longitude": 77.59320,
+            "zone_name": "Central Botanical Lawn",
             "micro_environment": "Open Sunny Lawn",
             "ecological_uses": (
-                "Massive umbrella shade reduces heat-island temperatures across "
-                "the central lawn; major campus carbon sink."
+                "Massive umbrella shade lowers heat-island temperatures across "
+                "the central lawn; high urban carbon storage capacity."
             ),
             "inspections": [
-                ("2025-09-20", "Healthy", 274.0, "Broad crown providing full lawn shade; minor deadwood pruned.", 0.95),
-                ("2026-10-02", "Healthy", 280.0, "Robust girth gain; seating area well shaded.", 1.05),
+                (
+                    "2025-09-20",
+                    "Healthy",
+                    274.0,
+                    "Expansive umbrella canopy providing deep afternoon lawn shade.",
+                    "https://upload.wikimedia.org/wikipedia/commons/1/15/Samanea-saman.jpg",
+                ),
+                (
+                    "2026-10-02",
+                    "Healthy",
+                    280.0,
+                    "Strong girth expansion and healthy canopy density around park benches.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/b/ba/Ancient_Historical_Rain_Tree_%28Samanea_saman%29.jpg/960px-Ancient_Historical_Rain_Tree_%28Samanea_saman%29.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T004",
-            "common_name": "Honge / Indian Beech",
+            "tree_code": "TREE-004",
+            "common_name": "Pongamia / Indian Beech",
             "scientific_name": "Pongamia pinnata",
             "kannada_name": "ಹೊಂಗೆ ಮರ (Honge Mara)",
             "species_category": "Native",
@@ -1247,45 +1154,69 @@ def load_sample_data() -> Response:
             "health_status": "Needs Attention",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13322,
-            "longitude": 77.56684,
-            "zone_name": "Hostel Road",
+            "latitude": 12.97730,
+            "longitude": 77.59195,
+            "zone_name": "North Avenue Roadside",
             "micro_environment": "High Dust / Roadside Pollution",
             "ecological_uses": (
                 "Nitrogen-fixing native avenue tree; biofuel seed potential and "
                 "dust-tolerant glossy leaves."
             ),
             "inspections": [
-                ("2025-12-10", "Healthy", 109.0, "Young avenue specimen healthy along hostel walkway.", 0.85),
-                ("2026-11-04", "Needs Attention", 112.0, "Lower bark scuffing and moderate dust coating on lower canopy; recommend mulching.", 0.82),
+                (
+                    "2025-12-10",
+                    "Healthy",
+                    109.0,
+                    "Healthy green roadside canopy during cool winter survey.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Pongamia_pinnata-Rajasthan.jpg/960px-Pongamia_pinnata-Rajasthan.jpg",
+                ),
+                (
+                    "2026-11-04",
+                    "Needs Attention",
+                    112.0,
+                    "Visible leaf yellowing (chlorosis) and roadside dust stress; soil mulching and micronutrients advised.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Chlorosis-3-selvapuram-coimbatore-India.jpg/960px-Chlorosis-3-selvapuram-coimbatore-India.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T005",
-            "common_name": "Sampige / Champaca",
-            "scientific_name": "Michelia champaca",
-            "kannada_name": "ಸಂಪಿಗೆ ಮರ (Sampige Mara)",
-            "species_category": "Ornamental",
+            "tree_code": "TREE-005",
+            "common_name": "Ashoka",
+            "scientific_name": "Saraca asoca",
+            "kannada_name": "ಅಶೋಕ ಮರ (Ashoka Mara)",
+            "species_category": "Medicinal",
             "girth_cm": 86.0,
             "height_m": 8.5,
             "health_status": "Healthy",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13428,
-            "longitude": 77.56692,
-            "zone_name": "Library Courtyard",
+            "latitude": 12.97625,
+            "longitude": 77.59095,
+            "zone_name": "West Courtyard",
             "micro_environment": "Shaded / Moist Courtyard",
             "ecological_uses": (
-                "Fragrant heritage flowering tree; attracts pollinators and "
-                "enhances microclimate humidity in courtyard."
+                "Iconic medicinal flowering native; supports urban pollinators "
+                "and thrives in shaded moist courtyard microclimates."
             ),
             "inspections": [
-                ("2026-01-18", "Healthy", 83.0, "Moist loam bed maintained; budding nicely.", 0.84),
-                ("2026-10-19", "Healthy", 86.0, "Full aromatic bloom observed around reading benches.", 0.92),
+                (
+                    "2026-01-18",
+                    "Healthy",
+                    83.0,
+                    "Bright orange-red blossoms developing across lower shaded branches.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Saraca_asoca-_ashoka_tree-flowers_at_Mangalore_01.jpg/960px-Saraca_asoca-_ashoka_tree-flowers_at_Mangalore_01.jpg",
+                ),
+                (
+                    "2026-10-19",
+                    "Healthy",
+                    86.0,
+                    "Peak vibrant flowering and rich green foliage in damp loam bed.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/0/04/Saraca_asoca-_ashoka_tree-flowers_at_Mangalore_02.jpg/960px-Saraca_asoca-_ashoka_tree-flowers_at_Mangalore_02.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T006",
+            "tree_code": "TREE-006",
             "common_name": "Jamun / Black Plum",
             "scientific_name": "Syzygium cumini",
             "kannada_name": "ನೇರಳೆ ಮರ (Nerale Mara)",
@@ -1295,45 +1226,69 @@ def load_sample_data() -> Response:
             "health_status": "Critical / Dry",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13310,
-            "longitude": 77.56792,
-            "zone_name": "Sports Complex Edge",
+            "latitude": 12.97495,
+            "longitude": 77.59285,
+            "zone_name": "South Heritage Grove",
             "micro_environment": "Open Sunny Lawn",
             "ecological_uses": (
-                "Fruit source for urban birds; deep-root shade tree with "
-                "traditional medicinal bark and seeds."
+                "Seasonal fruit source for urban birds; deep-root shade tree "
+                "with traditional medicinal bark and seeds."
             ),
             "inspections": [
-                ("2025-11-28", "Needs Attention", 163.0, "Early tip dieback and compacted soil around exposed roots.", 0.86),
-                ("2026-11-20", "Critical / Dry", 164.0, "Severe leaf wilting and dry outer twigs; urgent deep watering & aeration required.", 0.78),
+                (
+                    "2025-11-28",
+                    "Healthy",
+                    163.0,
+                    "Intact green crown prior to dry summer season; minor soil compaction noted.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/3/34/Syzygium_cumini_tree_Coonoor.jpg/960px-Syzygium_cumini_tree_Coonoor.jpg",
+                ),
+                (
+                    "2026-11-20",
+                    "Critical / Dry",
+                    164.0,
+                    "Severe defoliation and dry bare upper branches; urgent deep root irrigation and arborist assessment required.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/A_Dry_Tree.jpg/960px-A_Dry_Tree.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T007",
-            "common_name": "Arjun Tree",
-            "scientific_name": "Terminalia arjuna",
-            "kannada_name": "ಹೊಳೆಮತ್ತಿ (Holematti)",
-            "species_category": "Medicinal",
-            "girth_cm": 135.0,
-            "height_m": 11.6,
+            "tree_code": "TREE-007",
+            "common_name": "Banyan",
+            "scientific_name": "Ficus benghalensis",
+            "kannada_name": "ಆಲದ ಮರ (Alada Mara)",
+            "species_category": "Native",
+            "girth_cm": 245.0,
+            "height_m": 15.8,
             "health_status": "Needs Attention",
             "loss_reason": None,
             "loss_date": None,
-            "latitude": 13.13282,
-            "longitude": 77.56738,
-            "zone_name": "Low-Lying Retention Basin",
+            "latitude": 12.97565,
+            "longitude": 77.59480,
+            "zone_name": "East Lakefront Walk",
             "micro_environment": "Waterlogged / Low-Lying",
             "ecological_uses": (
-                "Cardio-protective medicinal bark; stabilizes low-lying banks "
-                "and tolerates seasonal stormwater pooling."
+                "Heritage aerial-root keystone canopy; supports bats, hornbills, "
+                "and massive particulate interception along lakeside trails."
             ),
             "inspections": [
-                ("2026-02-07", "Healthy", 132.0, "Well-adapted to damp soil along storm basin edge.", 0.90),
-                ("2026-11-11", "Needs Attention", 135.0, "Post-rain standing water prolonged; monitor root collar for fungal spots.", 0.84),
+                (
+                    "2026-02-07",
+                    "Healthy",
+                    240.0,
+                    "Expansive spreading crown and sturdy aerial prop roots along promenade.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9f/Great_banyan_tree_kol.jpg/960px-Great_banyan_tree_kol.jpg",
+                ),
+                (
+                    "2026-11-11",
+                    "Needs Attention",
+                    245.0,
+                    "Interveinal leaf yellowing following prolonged lakefront waterlogging; improve drainage channels.",
+                    "https://upload.wikimedia.org/wikipedia/commons/e/ee/Sweetgum-leaf-interveinal-chlorosis.jpg",
+                ),
             ],
         },
         {
-            "tree_code": "BMS-T008",
+            "tree_code": "TREE-008",
             "common_name": "Gulmohar",
             "scientific_name": "Delonix regia",
             "kannada_name": "ಕೃಷ್ಣಚೂಡಾ (Krishnachuda)",
@@ -1343,51 +1298,60 @@ def load_sample_data() -> Response:
             "health_status": LOST_STATUS,
             "loss_reason": "Storm Damage",
             "loss_date": "2026-09-18",
-            "latitude": 13.13352,
-            "longitude": 77.56642,
-            "zone_name": "Hostel Road",
+            "latitude": 12.97520,
+            "longitude": 77.59165,
+            "zone_name": "South Heritage Grove",
             "micro_environment": "High Dust / Roadside Pollution",
             "ecological_uses": (
-                "Former flowering avenue canopy providing seasonal shade along "
-                "the hostel approach road (historical loss record)."
+                "Former flowering avenue canopy offering vivid crimson summer "
+                "shade (preserved historical loss record)."
             ),
             "inspections": [
-                ("2025-08-15", "Needs Attention", 189.0, "Moderate leaning noted during monsoon wind survey; recommended cabling.", 0.88),
-                ("2026-09-18", LOST_STATUS, 190.0, "Uprooted during heavy September squall. Stump cleared safely; high-priority native replacement triggered.", 0.80),
+                (
+                    "2025-08-15",
+                    "Healthy",
+                    189.0,
+                    "Broad ornamental flowering crown; mild trunk lean noted ahead of monsoon.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Delonix_regia_001.jpg/960px-Delonix_regia_001.jpg",
+                ),
+                (
+                    "2026-09-18",
+                    LOST_STATUS,
+                    190.0,
+                    "Uprooted during heavy September windstorm. Site cleared; high-priority native replacement auto-triggered.",
+                    "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/Tree_uprooted_by_Storm_Arwen_-_geograph.org.uk_-_7092303.jpg/960px-Tree_uprooted_by_Storm_Arwen_-_geograph.org.uk_-_7092303.jpg",
+                ),
             ],
         },
     ]
 
-    inserted_count = 0
     created_ids: dict[str, int] = {}
+    sample_codes_to_refresh = LEGACY_SAMPLE_CODES + CURRENT_SAMPLE_CODES
 
     with get_db() as conn:
+        # Cleanly remove any old legacy or previous sample trees (cascades inspections & reports)
+        placeholders = ",".join("?" for _ in sample_codes_to_refresh)
+        conn.execute(
+            f"DELETE FROM trees WHERE tree_code IN ({placeholders})",
+            sample_codes_to_refresh,
+        )
+        conn.execute(
+            f"DELETE FROM planting_zones WHERE previous_tree_code IN ({placeholders})",
+            sample_codes_to_refresh,
+        )
+        sample_gap_names = LEGACY_SAMPLE_GAP_NAMES + [
+            "North Avenue Median Gap",
+            "East Lakefront Promenade Gap",
+        ]
+        gap_ph = ",".join("?" for _ in sample_gap_names)
+        conn.execute(
+            f"DELETE FROM planting_zones WHERE origin_type = 'Barren Gap' AND zone_name IN ({gap_ph})",
+            sample_gap_names,
+        )
+
+        # Insert fresh 8 urban forest trees with real HTTPS photography
         for item in sample_trees:
-            existing = conn.execute(
-                "SELECT id FROM trees WHERE tree_code = ?", (item["tree_code"],)
-            ).fetchone()
-            if existing:
-                created_ids[item["tree_code"]] = int(existing["id"])
-                continue
-
-            insp_paths: list[tuple[tuple[Any, ...], str]] = []
-            for idx, insp in enumerate(item["inspections"]):
-                i_date, i_status, i_girth, i_notes, scale = insp
-                snap_name = f"sample_{item['tree_code'].lower()}_{idx + 1}.png"
-                snap_label = "BEFORE" if idx == 0 else "AFTER"
-                if i_status == LOST_STATUS:
-                    snap_label = "AFTER (LOST)"
-                rel_img = _create_sample_snapshot_png(
-                    snap_name,
-                    title=f"{item['tree_code']} - {item['common_name']}",
-                    subtitle=f"{i_date}  |  {i_status}  |  Girth {i_girth:.0f} cm",
-                    status=i_status,
-                    snapshot_label=f"{snap_label} • {i_date}",
-                    canopy_scale=scale,
-                )
-                insp_paths.append((insp, rel_img))
-
-            latest_photo = insp_paths[-1][1] if insp_paths else ""
+            latest_photo = item["inspections"][-1][4]
             cursor = conn.execute(
                 """
                 INSERT INTO trees (
@@ -1421,13 +1385,11 @@ def load_sample_data() -> Response:
             )
             tree_id = int(cursor.lastrowid)
             created_ids[item["tree_code"]] = tree_id
-            inserted_count += 1
 
             qr_path = generate_tree_qr(tree_id, item["tree_code"], base_url=base_url)
             conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (qr_path, tree_id))
 
-            for insp, rel_img in insp_paths:
-                i_date, i_status, i_girth, i_notes, _scale = insp
+            for i_date, i_status, i_girth, i_notes, photo_url in item["inspections"]:
                 conn.execute(
                     """
                     INSERT INTO inspections (
@@ -1435,7 +1397,7 @@ def load_sample_data() -> Response:
                     )
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (tree_id, i_date, i_status, i_girth, i_notes, rel_img),
+                    (tree_id, i_date, i_status, i_girth, i_notes, photo_url),
                 )
 
             if item["health_status"] == LOST_STATUS:
@@ -1445,85 +1407,74 @@ def load_sample_data() -> Response:
                     loss_reason=item["loss_reason"] or "Storm Damage",
                     loss_date=item["loss_date"] or "2026-09-18",
                     air_quality_context="High PM2.5 / Vehicle Exhaust",
-                    notes="Auto-linked during BMSIT&M baseline audit.",
+                    notes="Auto-linked during urban canopy baseline audit.",
                     log_inspection=False,
                 )
 
-        # Add 2 realistic Barren Gap planting zones if none with those names exist
+        # Insert 2 barren-gap planting zones around Cubbon Park / MG Road
         barren_gaps = [
             {
-                "zone_name": "Main Gate West Median",
-                "latitude": 13.13482,
-                "longitude": 77.56752,
+                "zone_name": "North Avenue Median Gap",
+                "latitude": 12.97785,
+                "longitude": 77.59245,
                 "micro_environment": "High Dust / Roadside Pollution",
                 "air_quality_context": "High PM2.5 / Vehicle Exhaust",
                 "priority": "High",
-                "notes": "Open roadside stretch facing Doddaballapur Road bus bay exhaust.",
+                "notes": "Open roadside divider exposed to heavy commuter exhaust; high-APTI native buffer needed.",
             },
             {
-                "zone_name": "Auditorium South Lawn",
-                "latitude": 13.13338,
-                "longitude": 77.56822,
-                "micro_environment": "Open Sunny Lawn",
-                "air_quality_context": "Heat Island / High UV",
+                "zone_name": "East Lakefront Promenade Gap",
+                "latitude": 12.97595,
+                "longitude": 77.59515,
+                "micro_environment": "Waterlogged / Low-Lying",
+                "air_quality_context": "Moderate Urban Air",
                 "priority": "Medium",
-                "notes": "Exposed concrete edge with afternoon glare; needs broad shade canopy.",
+                "notes": "Low-lying walkway edge with seasonal pooling; plant riparian moisture-tolerant natives.",
             },
         ]
         for gap in barren_gaps:
-            exists = conn.execute(
-                "SELECT id FROM planting_zones WHERE zone_name = ? AND origin_type = 'Barren Gap'",
-                (gap["zone_name"],),
-            ).fetchone()
-            if not exists:
-                rec = recommend_replacement_trees(
-                    gap["micro_environment"], gap["air_quality_context"]
+            rec = recommend_replacement_trees(
+                gap["micro_environment"], gap["air_quality_context"]
+            )
+            conn.execute(
+                """
+                INSERT INTO planting_zones (
+                    zone_name, latitude, longitude, micro_environment,
+                    air_quality_context, origin_type, previous_tree_code,
+                    recommended_species, priority, notes
                 )
-                conn.execute(
-                    """
-                    INSERT INTO planting_zones (
-                        zone_name, latitude, longitude, micro_environment,
-                        air_quality_context, origin_type, previous_tree_code,
-                        recommended_species, priority, notes
-                    )
-                    VALUES (?, ?, ?, ?, ?, 'Barren Gap', NULL, ?, ?, ?)
-                    """,
-                    (
-                        gap["zone_name"],
-                        gap["latitude"],
-                        gap["longitude"],
-                        gap["micro_environment"],
-                        gap["air_quality_context"],
-                        rec["recommended_species_text"],
-                        gap["priority"],
-                        gap["notes"],
-                    ),
-                )
+                VALUES (?, ?, ?, ?, ?, 'Barren Gap', NULL, ?, ?, ?)
+                """,
+                (
+                    gap["zone_name"],
+                    gap["latitude"],
+                    gap["longitude"],
+                    gap["micro_environment"],
+                    gap["air_quality_context"],
+                    rec["recommended_species_text"],
+                    gap["priority"],
+                    gap["notes"],
+                ),
+            )
 
-        # Add 2 sample pending citizen reports (only if those trees exist and have no reports)
+        # Insert 2 pending citizen reports
         sample_reports = [
             (
-                "BMS-T006",
+                "TREE-006",
                 "Dry/Wilting",
-                "Outer leaves near the sports court look curled and brittle after dry afternoon heat.",
+                "Upper canopy looks sparse and bare along the sunny South Heritage Grove footpath.",
                 "2026-12-18 14:25",
             ),
             (
-                "BMS-T004",
-                "Physical Damage",
-                "Small bark scrape spotted on lower trunk facing Hostel Road parking strip.",
+                "TREE-004",
+                "Pest/Disease",
+                "Noticeable yellowing leaves along the lower branches facing North Avenue traffic.",
                 "2026-12-22 09:40",
             ),
         ]
         for code, issue, desc, r_at in sample_reports:
             tid = created_ids.get(code)
-            if not tid:
-                continue
-            existing_rep = conn.execute(
-                "SELECT id FROM citizen_reports WHERE tree_id = ? AND issue_type = ?",
-                (tid, issue),
-            ).fetchone()
-            if not existing_rep:
+            if tid:
                 conn.execute(
                     """
                     INSERT INTO citizen_reports (tree_id, issue_type, description, reported_at, status)
@@ -1532,16 +1483,10 @@ def load_sample_data() -> Response:
                     (tid, issue, desc, r_at),
                 )
 
-    if inserted_count > 0:
-        flash(
-            f"Loaded {inserted_count} BMSIT&M campus sample trees (including 1 historical loss site with auto-planned replanting), inspection timelines, citizen alerts, and planting zones.",
-            "success",
-        )
-    else:
-        flash(
-            "Sample BMSIT&M campus dataset is already loaded. No duplicate trees were added.",
-            "info",
-        )
+    flash(
+        "Loaded 8 EcoCanopy urban forest trees (TREE-001 to TREE-008) with real photography, 16 inspection snapshots, 2 barren-gap zones, and 2 citizen alerts!",
+        "success",
+    )
     return redirect(url_for("dashboard"))
 
 
@@ -1569,9 +1514,9 @@ def add_tree() -> str | Response:
         if health_status not in HEALTH_STATUSES:
             health_status = "Healthy"
 
-        latitude = safe_float(request.form.get("latitude"), CAMPUS_CENTER_LAT)
-        longitude = safe_float(request.form.get("longitude"), CAMPUS_CENTER_LNG)
-        zone_name = (request.form.get("zone_name") or "General Campus").strip()
+        latitude = safe_float(request.form.get("latitude"), MAP_CENTER_LAT)
+        longitude = safe_float(request.form.get("longitude"), MAP_CENTER_LNG)
+        zone_name = (request.form.get("zone_name") or "Central Botanical Lawn").strip()
         micro_environment = (
             request.form.get("micro_environment") or MICRO_ENVIRONMENTS[1]
         ).strip()
@@ -1668,7 +1613,7 @@ def add_tree() -> str | Response:
                     loss_date if (health_status == LOST_STATUS and loss_date) else date.today().isoformat(),
                     health_status,
                     girth_cm,
-                    "Initial field registration entry logged via BMSIT&M Geotagging portal.",
+                    "Initial field registration entry logged via EcoCanopy.",
                     photo_path,
                 ),
             )
@@ -1706,7 +1651,6 @@ def tree_profile(tree_id: int) -> str:
         if not raw_tree:
             abort(404)
 
-        # Self-heal QR code file if it is missing on disk.
         if not file_exists_in_static(raw_tree["qr_path"]):
             new_qr = generate_tree_qr(tree_id, raw_tree["tree_code"], base_url=base_url)
             conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (new_qr, tree_id))
@@ -1833,12 +1777,11 @@ def add_inspection(tree_id: int) -> Response:
                 inspection_date,
                 health_status,
                 girth_cm,
-                notes or "Routine campus health check logged.",
+                notes or "Routine tree health check logged.",
                 photo_path or tree["photo_path"] or "",
             ),
         )
 
-        # Keep tree's current photo and measurements in sync
         if photo_path:
             conn.execute(
                 "UPDATE trees SET girth_cm = ?, photo_path = ?, health_status = ? WHERE id = ?",
@@ -1862,7 +1805,7 @@ def add_inspection(tree_id: int) -> Response:
                 log_inspection=False,
             )
             flash(
-                "Inspection recorded as lost tree. A High-Priority replacement zone has been auto-pinned on the campus map.",
+                "Inspection recorded as lost tree. A High-Priority replacement zone has been auto-pinned on the map.",
                 "warning",
             )
         else:
@@ -1912,7 +1855,7 @@ def submit_citizen_report(tree_id: int) -> Response:
     description = (request.form.get("description") or "").strip()
 
     if not description:
-        flash("Please briefly describe what you observed so campus staff can act quickly.", "danger")
+        flash("Please briefly describe what you observed so maintenance staff can act quickly.", "danger")
         return redirect(url_for("tree_profile", tree_id=tree_id))
 
     with get_db() as conn:
@@ -1925,7 +1868,7 @@ def submit_citizen_report(tree_id: int) -> Response:
         )
 
     flash(
-        "Thank you for reporting! Campus sustainability staff can now review this alert in the Maintenance Planner.",
+        "Thank you for reporting! Urban forestry staff can now review this alert in the Maintenance Planner.",
         "success",
     )
     return redirect(url_for("tree_profile", tree_id=tree_id))
@@ -1971,8 +1914,8 @@ def planner() -> str:
 
     zones = [dict(z) for z in raw_zones]
     for z in zones:
-        z["latitude"] = safe_float(z.get("latitude"), CAMPUS_CENTER_LAT)
-        z["longitude"] = safe_float(z.get("longitude"), CAMPUS_CENTER_LNG)
+        z["latitude"] = safe_float(z.get("latitude"), MAP_CENTER_LAT)
+        z["longitude"] = safe_float(z.get("longitude"), MAP_CENTER_LNG)
         z["rec_detail"] = recommend_replacement_trees(
             z.get("micro_environment"), z.get("air_quality_context")
         )
@@ -2226,7 +2169,7 @@ def reports() -> str:
     available_zones = sorted({t["zone_name"] for t in all_trees if t["zone_name"]})
 
     pending_cnt = int(pending_reports_row["cnt"]) if pending_reports_row else 0
-    summary = compute_campus_summary(all_trees, planting_zones, pending_cnt)
+    summary = compute_canopy_summary(all_trees, planting_zones, pending_cnt)
 
     return render_template(
         "reports.html",
@@ -2242,7 +2185,7 @@ def reports() -> str:
 
 
 def _csv_response(filename: str, headers: list[str], rows: list[list[Any]]) -> Response:
-    """Return UTF-8-SIG CSV response so Kannada text opens cleanly in Excel."""
+    """Return UTF-8-SIG CSV response so local scripts open cleanly in Excel."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(headers)
@@ -2267,7 +2210,7 @@ def export_trees_csv() -> Response:
         "Tree Code",
         "Common Name",
         "Scientific Name",
-        "Kannada Name",
+        "Local / Kannada Name",
         "Species Category",
         "Health Status",
         "Zone Name",
@@ -2314,7 +2257,7 @@ def export_trees_csv() -> Response:
         ]
         for t in trees
     ]
-    return _csv_response("bmsitm_tree_inventory.csv", headers, rows)
+    return _csv_response("ecocanopy_tree_inventory.csv", headers, rows)
 
 
 @app.route("/reports/export/lost.csv")
@@ -2329,7 +2272,7 @@ def export_lost_csv() -> Response:
         "Tree Code",
         "Common Name",
         "Scientific Name",
-        "Kannada Name",
+        "Local / Kannada Name",
         "Zone Name",
         "Micro-Environment",
         "Loss Reason",
@@ -2356,7 +2299,7 @@ def export_lost_csv() -> Response:
         ]
         for t in lost_trees
     ]
-    return _csv_response("bmsitm_lost_trees_audit.csv", headers, rows)
+    return _csv_response("ecocanopy_lost_trees_audit.csv", headers, rows)
 
 
 @app.route("/reports/export/replanting.csv")
@@ -2394,10 +2337,9 @@ def export_replanting_csv() -> Response:
         ]
         for r in rows_db
     ]
-    return _csv_response("bmsitm_replanting_plan.csv", headers, rows)
+    return _csv_response("ecocanopy_replanting_plan.csv", headers, rows)
 
 
-# Initialize database automatically on import so WSGI/flask-run/python app.py all work cleanly.
 init_db()
 
 

@@ -17,9 +17,8 @@
     var previewImg = document.getElementById("photoPreviewImg");
     var pickerEl = document.getElementById("pickerMap");
 
-    // 1. Live CO2 Sequestration Preview
     function updateCo2Preview() {
-      var m = window.BMSIT.calculateMetrics(
+      var m = window.ECOCANOPY.calculateMetrics(
         girthInput ? girthInput.value : 0,
         heightInput ? heightInput.value : 0
       );
@@ -33,14 +32,13 @@
       set("prevAgb", m.agb_kg.toFixed(2) + " kg");
       set("prevBgb", m.bgb_kg.toFixed(2) + " kg");
       set("prevBiomass", m.total_biomass_kg.toFixed(2) + " kg");
-      set("prevCarbon", m.carbon_stored_kg.toFixed(2) + " kg");
+      set("prevCarbon", m.carbon_stored_kg.toFixed(2) + " kg C");
     }
 
     if (girthInput) girthInput.addEventListener("input", updateCo2Preview);
     if (heightInput) heightInput.addEventListener("input", updateCo2Preview);
     updateCo2Preview();
 
-    // 2. Toggle loss fields if user chooses "No More (Removed/Fallen)"
     function toggleLossBox() {
       if (!statusInput || !lossBox) return;
       var isLost = statusInput.value === "No More (Removed/Fallen)";
@@ -60,7 +58,6 @@
       toggleLossBox();
     }
 
-    // 3. Photo upload preview
     if (photoInput && previewWrap && previewImg) {
       photoInput.addEventListener("change", function () {
         var file = photoInput.files && photoInput.files[0];
@@ -77,7 +74,6 @@
       });
     }
 
-    // 4. Interactive Coordinate Picker Map
     var map = null;
     var marker = null;
 
@@ -88,23 +84,23 @@
       if (latInput) latInput.value = latNum.toFixed(6);
       if (lngInput) lngInput.value = lngNum.toFixed(6);
       if (marker) marker.setLatLng([latNum, lngNum]);
-      if (map && pan) map.setView([latNum, lngNum], Math.max(map.getZoom(), 18));
+      if (map && pan) map.setView([latNum, lngNum], Math.max(map.getZoom(), 17));
     }
 
     if (pickerEl && typeof L !== "undefined") {
-      var startLat = parseFloat(latInput && latInput.value) || window.BMSIT.CAMPUS_CENTER[0];
-      var startLng = parseFloat(lngInput && lngInput.value) || window.BMSIT.CAMPUS_CENTER[1];
+      var startLat = parseFloat(latInput && latInput.value) || window.ECOCANOPY.MAP_CENTER[0];
+      var startLng = parseFloat(lngInput && lngInput.value) || window.ECOCANOPY.MAP_CENTER[1];
 
-      var baseLayers = window.BMSIT.createBaseLayers();
+      var baseLayers = window.ECOCANOPY.createBaseLayers();
       map = L.map("pickerMap", {
         center: [startLat, startLng],
-        zoom: 17,
+        zoom: 16,
         layers: [baseLayers["Street Map"]],
       });
       L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
 
       marker = L.marker([startLat, startLng], {
-        icon: window.BMSIT.makePickerIcon(),
+        icon: window.ECOCANOPY.makePickerIcon(),
         draggable: true,
       }).addTo(map);
 
@@ -137,7 +133,6 @@
         '<div class="map-fallback">Map tiles unavailable offline. Enter coordinates manually or use Auto-Capture GPS.</div>';
     }
 
-    // 5. Auto-Capture GPS Location
     if (gpsBtn) {
       gpsBtn.addEventListener("click", function () {
         if (!navigator.geolocation) {

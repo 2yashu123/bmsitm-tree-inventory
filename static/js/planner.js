@@ -4,12 +4,12 @@
   "use strict";
 
   document.addEventListener("DOMContentLoaded", function () {
-    var ctx = window.BMSIT.parseJsonScript("planner-map-data", {
+    var ctx = window.ECOCANOPY.parseJsonScript("planner-map-data", {
       trees: [],
       zones: [],
       lostTrees: [],
     });
-    var esc = window.BMSIT.escapeHtml;
+    var esc = window.ECOCANOPY.escapeHtml;
 
     var latInput = document.getElementById("zone_latitude");
     var lngInput = document.getElementById("zone_longitude");
@@ -40,7 +40,7 @@
       if (map) {
         if (!targetMarker) {
           targetMarker = L.marker([la, ln], {
-            icon: window.BMSIT.makePickerIcon(),
+            icon: window.ECOCANOPY.makePickerIcon(),
             draggable: true,
           }).addTo(map);
           targetMarker.on("dragend", function () {
@@ -55,7 +55,7 @@
         } else {
           targetMarker.setLatLng([la, ln]);
         }
-        if (pan) map.setView([la, ln], 18);
+        if (pan) map.setView([la, ln], 17);
       }
       if (pinStatus) {
         pinStatus.textContent =
@@ -63,13 +63,12 @@
       }
     }
 
-    // 1. Initialize Planner Map
     var mapEl = document.getElementById("plannerMap");
     if (mapEl && typeof L !== "undefined") {
-      var baseLayers = window.BMSIT.createBaseLayers();
+      var baseLayers = window.ECOCANOPY.createBaseLayers();
       map = L.map("plannerMap", {
-        center: window.BMSIT.CAMPUS_CENTER,
-        zoom: 17,
+        center: window.ECOCANOPY.MAP_CENTER,
+        zoom: 16,
         layers: [baseLayers["Street Map"]],
       });
       L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
@@ -77,7 +76,7 @@
       var bounds = [];
       (ctx.trees || []).forEach(function (t) {
         var m = L.marker([t.latitude, t.longitude], {
-          icon: window.BMSIT.makeTreeIcon(t.health_status),
+          icon: window.ECOCANOPY.makeTreeIcon(t.health_status),
         }).addTo(map);
         m.bindTooltip(esc(t.tree_code) + " • " + esc(t.common_name));
         bounds.push([t.latitude, t.longitude]);
@@ -85,7 +84,7 @@
 
       (ctx.zones || []).forEach(function (z) {
         var zm = L.marker([z.latitude, z.longitude], {
-          icon: window.BMSIT.makeZoneIcon(),
+          icon: window.ECOCANOPY.makeZoneIcon(),
         }).addTo(map);
         zm.bindPopup(
           '<div class="map-popup"><h4>' +
@@ -102,7 +101,7 @@
       });
 
       if (bounds.length > 0) {
-        map.fitBounds(bounds, { padding: [32, 32], maxZoom: 18 });
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 });
       }
 
       map.on("click", function (ev) {
@@ -114,7 +113,6 @@
         '<div class="map-fallback">Map tiles offline. Enter coordinates or pick a lost tree site from the dropdown.</div>';
     }
 
-    // 2. Mode Switcher (Barren Gap vs Lost Tree Replacement)
     function setMode(mode) {
       var isLost = mode === "Lost Tree Replacement";
       if (originInput) originInput.value = mode;
@@ -146,7 +144,7 @@
           } else if (found.micro_environment === "Open Sunny Lawn") {
             airSelect.value = "Heat Island / High UV";
           } else {
-            airSelect.value = "Moderate Campus Air";
+            airSelect.value = "Moderate Urban Air";
           }
         }
         if (prioritySelect) prioritySelect.value = "High";
@@ -155,7 +153,6 @@
       });
     }
 
-    // 3. Live Environmental Species Recommender via Flask API
     function renderRecommendations(data) {
       if (!recContainer || !data) return;
       if (recRationale) recRationale.textContent = data.rationale || "";
@@ -215,19 +212,17 @@
     if (microSelect) microSelect.addEventListener("change", fetchRecommendations);
     if (airSelect) airSelect.addEventListener("change", fetchRecommendations);
 
-    // 4. Locate buttons on Saved Zones list
     document.querySelectorAll("[data-locate-lat]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var la = parseFloat(btn.getAttribute("data-locate-lat"));
         var ln = parseFloat(btn.getAttribute("data-locate-lng"));
         if (map && Number.isFinite(la) && Number.isFinite(ln)) {
-          map.setView([la, ln], 19);
+          map.setView([la, ln], 18);
           mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       });
     });
 
-    // 5. Toggle inline "Confirm Tree Fallen" panel on citizen reports
     document.querySelectorAll("[data-toggle-confirm]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var targetId = btn.getAttribute("data-toggle-confirm");

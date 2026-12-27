@@ -1,10 +1,10 @@
-/* Shared helpers for BMSIT&M Campus Tree Health Inventory */
+/* Shared helpers for EcoCanopy — Urban Tree Health Inventory & Geotagging */
 
 (function () {
   "use strict";
 
-  window.BMSIT = {
-    CAMPUS_CENTER: [13.1339, 77.5674],
+  window.ECOCANOPY = {
+    MAP_CENTER: [12.9763, 77.5929], // Cubbon Park / MG Road, Bengaluru
 
     escapeHtml: function (str) {
       if (str === null || str === undefined) return "";
@@ -127,7 +127,23 @@
     },
   };
 
-  // Mobile navigation toggle
+  // Global graceful fallback if an external photo fails to load
+  document.addEventListener(
+    "error",
+    function (ev) {
+      var target = ev.target;
+      if (target && target.tagName === "IMG" && !target.dataset.fallbackApplied) {
+        var placeholder = document.body.getAttribute("data-placeholder-url");
+        if (placeholder) {
+          target.dataset.fallbackApplied = "1";
+          target.src = placeholder;
+        }
+      }
+    },
+    true
+  );
+
+  // Mobile navigation toggle & flash alert dismissal
   document.addEventListener("DOMContentLoaded", function () {
     var navToggle = document.getElementById("navToggle");
     var navLinks = document.getElementById("navLinks");
@@ -138,7 +154,6 @@
       });
     }
 
-    // Dismissible flash alerts
     document.querySelectorAll("[data-dismiss-alert]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var alertEl = btn.closest(".alert");
