@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{{ APP_TITLE }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  {% block head_extra %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="site-header no-print">
+    <div class="container nav-inner">
+      <a class="brand" href="{{ url_for('dashboard') }}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d1fae5" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+            <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-title">BMSIT&amp;M Tree Inventory</span>
+          <span class="brand-sub">Yelahanka Campus Geotagging &amp; Green Audit</span>
+        </span>
+      </a>
+
+      <button type="button" class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
+
+      <nav class="nav-links" id="navLinks" aria-label="Main navigation">
+        <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">Dashboard &amp; Map</a>
+        <a class="nav-link {% if request.endpoint == 'add_tree' %}active{% endif %}" href="{{ url_for('add_tree') }}">+ Add Tree</a>
+        <a class="nav-link {% if request.endpoint == 'planner' %}active{% endif %}" href="{{ url_for('planner') }}">
+          Planner
+          {% if NAV_PENDING_REPORTS > 0 %}
+            <span class="nav-badge" title="{{ NAV_PENDING_REPORTS }} pending citizen report(s)">{{ NAV_PENDING_REPORTS }}</span>
+          {% endif %}
+        </a>
+        <a class="nav-link {% if request.endpoint == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">Reports &amp; Export</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div class="container">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flash-stack no-print" role="status" aria-live="polite">
+            {% for category, message in messages %}
+              <div class="alert alert-{{ category if category in ['success', 'info', 'warning', 'danger'] else 'info' }}">
+                <span>{{ message }}</span>
+                <button type="button" class="alert-close" data-dismiss-alert aria-label="Close alert">&times;</button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="site-footer no-print">
+    <div class="container footer-inner">
+      <span><strong>BMSIT&amp;M Campus Tree Health Inventory &amp; Geotagging System</strong> &bull; Yelahanka, Bengaluru (13.1339&deg;N, 77.5674&deg;E)</span>
+      <span>Aligned with UN SDG 11 (Sustainable Cities) &bull; SDG 13 (Climate Action) &bull; SDG 15 (Life on Land)</span>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

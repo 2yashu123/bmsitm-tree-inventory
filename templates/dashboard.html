@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% block title %}Dashboard &amp; GIS Map — {{ APP_TITLE }}{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+
+{% block content %}
+<section class="hero-banner">
+  <div class="hero-content">
+    <div class="hero-eyebrow">Yelahanka, Bengaluru &bull; SDG 11 &bull; SDG 13 &bull; SDG 15</div>
+    <h1 class="hero-title">BMSIT&amp;M Campus Tree Health Inventory &amp; Geotagging System</h1>
+    <p class="hero-subtitle">
+      Live campus canopy GIS monitoring, QR citizen-science reporting, carbon sequestration tracking,
+      and native Deccan Plateau replanting intelligence.
+    </p>
+  </div>
+  <div class="hero-actions">
+    <form method="post" action="{{ url_for('load_sample_data') }}">
+      <button type="submit" class="btn btn-light">Load Sample BMSIT&amp;M Campus Data</button>
+    </form>
+    <a class="btn btn-outline-light" href="{{ url_for('add_tree') }}">+ Add New Tree</a>
+  </div>
+</section>
+
+<!-- KPI Summary Cards -->
+<section class="kpi-grid" aria-label="Campus KPIs">
+  <div class="kpi-card">
+    <span class="kpi-label">Active Trees</span>
+    <span class="kpi-value">{{ summary.active_trees }}</span>
+    <span class="kpi-meta">{{ summary.total_records }} total record{{ '' if summary.total_records == 1 else 's' }} ({{ summary.native_pct|num(1) }}% Native/Medicinal)</span>
+  </div>
+
+  <div class="kpi-card kpi-healthy">
+    <span class="kpi-label">Healthy Rate</span>
+    <span class="kpi-value">{{ summary.healthy_pct|num(1) }}%</span>
+    <span class="kpi-meta">{{ summary.healthy_count }} healthy active tree{{ '' if summary.healthy_count == 1 else 's' }}</span>
+  </div>
+
+  <div class="kpi-card kpi-warning">
+    <span class="kpi-label">Attention / Critical</span>
+    <span class="kpi-value">{{ summary.attention_and_critical }}</span>
+    <span class="kpi-meta">{{ summary.attention_count }} Needs Attention &bull; {{ summary.critical_count }} Critical</span>
+  </div>
+
+  <div class="kpi-card kpi-lost">
+    <span class="kpi-label">Trees Lost (&ldquo;No More&rdquo;)</span>
+    <span class="kpi-value">{{ summary.lost_count }}</span>
+    <span class="kpi-meta">Carbon Lost: <strong>{{ summary.lost_co2_kg|num(1) }} kg CO2</strong></span>
+  </div>
+
+  <div class="kpi-card kpi-co2">
+    <span class="kpi-label">Active CO2 Sequestered</span>
+    <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.85rem;font-weight:700;">t</small></span>
+    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; &asymp; {{ summary.car_km_equivalent|num(0) }} car km</span>
+  </div>
+
+  <div class="kpi-card kpi-zone">
+    <span class="kpi-label">Pending Replanting Zones</span>
+    <span class="kpi-value">{{ summary.pending_replanting_zones }}</span>
+    <span class="kpi-meta">{{ summary.high_priority_zones }} High Priority &bull; {{ summary.pending_reports_count }} open alert{{ '' if summary.pending_reports_count == 1 else 's' }}</span>
+  </div>
+</section>
+
+<!-- Interactive GIS Map Card -->
+<section class="card card-flush section-gap">
+  <div class="card-header" style="padding:1rem 1.25rem;margin-bottom:0;border-bottom:1px solid var(--border);">
+    <div>
+      <h2 class="card-title">Interactive Campus GIS Map</h2>
+      <p class="card-subtitle">Toggle Street / Satellite layers and click any tree marker or blue sprout pin to inspect details.</p>
+    </div>
+    <div class="flex-wrap">
+      <span class="badge badge-forest" id="mapMatchCount">{{ summary.total_records }} trees &bull; {{ summary.pending_replanting_zones }} zones</span>
+      <button type="button" class="btn btn-outline btn-sm" id="fitMapBtn">Fit View</button>
+      <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset</button>
+    </div>
+  </div>
+
+  <div class="map-toolbar">
+    <div class="filter-field">
+      <label for="filterStatus">Status / Layer</label>
+      <select id="filterStatus" class="form-select">
+        <option value="All">All Trees &amp; Zones</option>
+        {% for s in HEALTH_STATUSES %}
+          <option value="{{ s }}">{{ s }}</option>
+        {% endfor %}
+        <option value="Replanting Zones">Replanting Zones Only</option>
+      </select>
+    </div>
+
+    <div class="filter-field">
+      <label for="filterCategory">Species Category</label>
+      <select id="filterCategory" class="form-select">
+        <option value="All">All Categories</option>
+        {% for cat in SPECIES_CATEGORIES %}
+          <option value="{{ cat }}">{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-field">
+      <label for="filterZone">Campus Zone</label>
+      <select id="filterZone" class="form-select">
+        <option value="All">All Zones</option>
+        {% set ns = namespace(seen=[]) %}
+        {% for t in trees %}
+          {% if t.zone_name and t.zone_name not in ns.seen %}
+            {% set _ = ns.seen.append(t.zone_name) %}
+          {% endif %}
+        {% endfor %}
+        {% for z in zones %}
+          {% if z.zone_name and z.zone_name not in ns.seen %}
+            {% set _ = ns.seen.append(z.zone_name) %}
+          {% endif %}
+        {% endfor %}
+        {% for zn in ns.seen|sort %}
+          <option value="{{ zn }}">{{ zn }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-field grow">
+      <label for="filterSearch">Search ID / Species / Kannada Name</label>
+      <input type="search" id="filterSearch" class="form-control" placeholder="e.g., BMS-T001, Peepal, Arali, Hostel Road">
+    </div>
+  </div>
+
+  <div id="campusMap" class="leaflet-map" aria-label="BMSIT&M campus tree map"></div>
+
+  <div class="map-legend">
+    <span class="legend-item"><span class="legend-dot healthy"></span>Healthy</span>
+    <span class="legend-item"><span class="legend-dot attention"></span>Needs Attention</span>
+    <span class="legend-item"><span class="legend-dot critical"></span>Critical / Dry</span>
+    <span class="legend-item"><span class="legend-dot lost">&times;</span>No More (Loss Site)</span>
+    <span class="legend-item"><span class="legend-dot zone" aria-hidden="true"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V12"/><path d="M12 12C12 7 7 5 3 6c0 5 3 8 9 6Z"/><path d="M12 12c0-4 4-7 9-6 0 4-3 8-9 6Z"/></svg></span>Replanting Zone</span>
+  </div>
+</section>
+
+<!-- Analytics Charts -->
+<section class="grid-2 section-gap">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Active Species Distribution</h3>
+        <p class="card-subtitle">Native, Exotic, Medicinal &amp; Ornamental breakdown (living canopy).</p>
+      </div>
+    </div>
+    {% if summary.active_trees > 0 %}
+      <div class="chart-box">
+        <canvas id="speciesChart"></canvas>
+      </div>
+    {% else %}
+      <div class="chart-empty">
+        <div>
+          <strong>No active trees logged yet</strong><br>
+          Click <em>Load Sample BMSIT&amp;M Campus Data</em> above or add your first geotagged tree.
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Health &amp; Green-Cover Loss Overview</h3>
+        <p class="card-subtitle">Active tree health counts alongside historical removed/fallen trees.</p>
+      </div>
+    </div>
+    {% if summary.total_records > 0 %}
+      <div class="chart-box">
+        <canvas id="healthChart"></canvas>
+      </div>
+    {% else %}
+      <div class="chart-empty">
+        <div>
+          <strong>No health audit records available</strong><br>
+          Once trees are registered, this chart highlights care priorities and canopy loss.
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- Campus Quick Inventory & Replanting Snapshot -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Recent Campus Tree Inventory</h3>
+      <p class="card-subtitle">Quick access to profiles, QR codes, and historical loss replacements.</p>
+    </div>
+    <div class="flex-wrap">
+      <a class="btn btn-outline btn-sm" href="{{ url_for('planner') }}">Open Replanting Planner</a>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('reports') }}">Full Audit &amp; Exports</a>
+    </div>
+  </div>
+
+  {% if trees %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Tree</th>
+            <th>Species &amp; Kannada Name</th>
+            <th>Zone / Micro-Environment</th>
+            <th>Health</th>
+            <th>CO2 Impact</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in trees %}
+            <tr class="{% if t.is_lost %}row-lost{% endif %}">
+              <td>
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                  <img class="table-thumb" src="{{ t.photo_url }}" alt="{{ t.common_name }}">
+                  <div>
+                    <span class="code-pill">{{ t.tree_code }}</span>
+                    <div class="text-small text-muted mt-1">{{ t.species_category }}</div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <strong>{{ t.common_name }}</strong>
+                <div class="text-small text-muted"><em>{{ t.scientific_name }}</em></div>
+                {% if t.kannada_name %}
+                  <div class="text-small text-muted">{{ t.kannada_name }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <strong>{{ t.zone_name }}</strong>
+                <div class="text-small text-muted">{{ t.micro_environment }}</div>
+              </td>
+              <td>
+                <span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span>
+                {% if t.is_lost and t.loss_reason %}
+                  <div class="text-small text-muted mt-1">{{ t.loss_reason }}{% if t.loss_date %} ({{ t.loss_date }}){% endif %}</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if t.is_lost %}
+                  <strong style="color:#991b1b;">{{ t.metrics.co2_sequestered_kg|num(1) }} kg</strong>
+                  <div class="text-small text-muted">Carbon Lost</div>
+                {% else %}
+                  <strong>{{ t.metrics.co2_sequestered_kg|num(1) }} kg</strong>
+                  <div class="text-small text-muted">Active CO2 eq.</div>
+                {% endif %}
+              </td>
+              <td>
+                <a class="btn btn-outline btn-sm" href="{{ url_for('tree_profile', tree_id=t.id) }}">View Profile</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h4>Welcome to the BMSIT&amp;M Tree Inventory!</h4>
+      <p>Your SQLite database (<code>trees.db</code>) is initialized and ready. Load 8 realistic Yelahanka campus trees instantly or register a real tree from the field.</p>
+      <div class="flex-wrap" style="justify-content:center;margin-top:0.9rem;">
+        <form method="post" action="{{ url_for('load_sample_data') }}">
+          <button type="submit" class="btn btn-emerald">Load Sample BMSIT&amp;M Campus Data</button>
+        </form>
+        <a class="btn btn-primary" href="{{ url_for('add_tree') }}">+ Add Your First Tree</a>
+      </div>
+    </div>
+  {% endif %}
+</section>
+
+<script type="application/json" id="dashboard-trees-data">{{ map_trees|tojson }}</script>
+<script type="application/json" id="dashboard-zones-data">{{ map_zones|tojson }}</script>
+<script type="application/json" id="dashboard-summary-data">{{ summary|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

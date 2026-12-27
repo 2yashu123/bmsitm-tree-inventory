@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+{% block title %}Maintenance &amp; Replanting Planner — {{ APP_TITLE }}{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+
+{% block content %}
+<div class="card-header section-gap" style="margin-bottom:1.1rem;">
+  <div>
+    <h1 class="card-title" style="font-size:1.5rem;">Maintenance &amp; Environmental Replanting Planner</h1>
+    <p class="card-subtitle">Resolve campus citizen alerts, triage stressed trees, and plan native Bengaluru species replacements.</p>
+  </div>
+  <div class="flex-wrap">
+    <span class="badge badge-critical">{{ pending_reports|length }} Open Citizen Alert{{ '' if pending_reports|length == 1 else 's' }}</span>
+    <span class="badge badge-attention">{{ attention_trees|length }} Trees Need Care</span>
+    <span class="badge badge-zone">{{ zones|length }} Planned Zone{{ '' if zones|length == 1 else 's' }}</span>
+  </div>
+</div>
+
+<!-- Priority Maintenance Queue -->
+<section class="grid-2 section-gap">
+  <!-- Citizen Alerts Queue -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Citizen Science Alert Queue</h2>
+        <p class="card-subtitle">Public reports submitted via campus QR codes.</p>
+      </div>
+    </div>
+
+    {% if reports %}
+      <div style="display:flex;flex-direction:column;gap:0.8rem;max-height:520px;overflow-y:auto;">
+        {% for rep in reports %}
+          <div class="timeline-card" style="{% if rep.status == 'Pending' and rep.issue_type == 'Tree Fallen / No More' %}border-left:4px solid #111827;background:#f9fafb;{% elif rep.status == 'Pending' %}border-left:4px solid #d97706;{% endif %}">
+            <div class="flex-wrap" style="justify-content:space-between;">
+              <div>
+                <a class="code-pill" href="{{ url_for('tree_profile', tree_id=rep.tree_id) }}">{{ rep.tree_code }}</a>
+                <strong style="margin-left:0.3rem;">{{ rep.issue_type }}</strong>
+              </div>
+              <span class="badge badge-{{ (rep.status or 'pending')|lower }}">{{ rep.status }}</span>
+            </div>
+            <div class="text-small text-muted mt-1">
+              {{ rep.common_name }} &bull; {{ rep.zone_name }} &bull; Reported {{ rep.reported_at }}
+            </div>
+            <p class="text-small mt-1 mb-1">{{ rep.description }}</p>
+
+            {% if rep.status == 'Pending' %}
+              <div class="flex-wrap mt-1">
+                {% if rep.issue_type == 'Tree Fallen / No More' or rep.health_status != LOST_STATUS %}
+                  <button type="button" class="btn btn-dark btn-sm" data-toggle-confirm="confirmLostPanel-{{ rep.id }}">
+                    Confirm Fallen &amp; Auto-Replant
+                  </button>
+                {% endif %}
+                <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}">
+                  <input type="hidden" name="action" value="resolve">
+                  <button type="submit" class="btn btn-emerald btn-sm">Mark Resolved</button>
+                </form>
+                <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}">
+                  <input type="hidden" name="action" value="dismiss">
+                  <button type="submit" class="btn btn-outline btn-sm">Dismiss</button>
+                </form>
+              </div>
+
+              {% if rep.health_status != LOST_STATUS %}
+              <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}"
+                    class="inline-resolve-form hidden" id="confirmLostPanel-{{ rep.id }}">
+                <input type="hidden" name="action" value="confirm_lost">
+                <strong class="text-small">Confirm &ldquo;No More&rdquo; &amp; Auto-Create High-Priority Replanting Zone</strong>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label class="form-label" style="font-size:0.75rem;">Loss Reason</label>
+                    <select name="loss_reason" class="form-select">
+                      {% for r in LOSS_REASONS %}
+                        <option value="{{ r }}">{{ r }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" style="font-size:0.75rem;">Loss Date</label>
+                    <input type="date" name="loss_date" class="form-control" value="{{ TODAY_ISO }}">
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label" style="font-size:0.75rem;">Air Quality Condition</label>
+                    <select name="air_quality_context" class="form-select">
+                      {% for aq in AIR_QUALITY_CONTEXTS %}
+                        <option value="{{ aq }}">{{ aq }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-danger btn-sm">Confirm Loss &amp; Pin Replanting Zone</button>
+              </form>
+              {% endif %}
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h4>No Citizen Reports Yet</h4>
+        <p class="mb-0">Reports submitted via QR tags on campus trees appear here for quick triage.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Attention & Critical Trees Queue -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Critical &amp; Needs Attention Trees</h2>
+        <p class="card-subtitle">Sorted by severity so field teams can prioritize watering and care.</p>
+      </div>
+    </div>
+
+    {% if attention_trees %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Tree</th>
+              <th>Status</th>
+              <th>Zone &amp; Environment</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in attention_trees %}
+              <tr>
+                <td>
+                  <span class="code-pill">{{ t.tree_code }}</span>
+                  <div class="text-small mt-1"><strong>{{ t.common_name }}</strong></div>
+                </td>
+                <td><span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span></td>
+                <td>
+                  <strong>{{ t.zone_name }}</strong>
+                  <div class="text-small text-muted">{{ t.micro_environment }}</div>
+                </td>
+                <td>
+                  <a class="btn btn-outline btn-sm" href="{{ url_for('tree_profile', tree_id=t.id) }}">Inspect</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h4>All Active Trees Look Healthy!</h4>
+        <p class="mb-0">No trees are currently flagged as Critical / Dry or Needs Attention.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- Interactive Environmental Replanting Tool -->
+<section class="card section-gap">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Interactive Environmental Replanting Tool</h2>
+      <p class="card-subtitle">Click any barren spot on the campus map or pick a lost tree site, set micro-environment &amp; air quality, and save tailored native species.</p>
+    </div>
+  </div>
+
+  <div class="grid-form">
+    <!-- Left: Interactive Map -->
+    <div>
+      <div id="plannerMap" class="leaflet-map-picker" style="height:400px;" aria-label="Click to select a replanting spot"></div>
+      <p class="form-hint mt-1 mb-0" id="plannerPinStatus">
+        Click anywhere on the map to drop a target planting pin, or choose a Lost Tree Site on the right.
+      </p>
+    </div>
+
+    <!-- Right: Planner Form -->
+    <form method="post" action="{{ url_for('create_planting_zone') }}">
+      <div class="mode-switch" role="tablist" aria-label="Plantation site origin">
+        <button type="button" class="mode-btn active" id="modeBarrenBtn">Barren Gap (Map Click)</button>
+        <button type="button" class="mode-btn" id="modeLostBtn">Lost Tree Site</button>
+      </div>
+
+      <input type="hidden" id="zone_origin_type" name="origin_type" value="Barren Gap">
+      <input type="hidden" id="zone_previous_tree_code" name="previous_tree_code" value="">
+
+      <div class="form-group mb-2 hidden" id="lostTreeSelectWrap">
+        <label class="form-label" for="lostTreeDropdown">Select Historical Lost Tree</label>
+        <select id="lostTreeDropdown" class="form-select">
+          <option value="">-- Choose a removed/fallen tree --</option>
+          {% for lt in lost_trees %}
+            <option value="{{ lt.tree_code }}">{{ lt.tree_code }} — {{ lt.common_name }} ({{ lt.zone_name }})</option>
+          {% endfor %}
+        </select>
+        {% if not lost_trees %}
+          <span class="form-hint">No trees are currently marked &ldquo;No More&rdquo;.</span>
+        {% endif %}
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group full">
+          <label class="form-label" for="zone_name">Zone / Spot Name <span class="req">*</span></label>
+          <input type="text" id="zone_name" name="zone_name" class="form-control" required placeholder="e.g., East Gate Roadside Strip">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="zone_latitude">Latitude <span class="req">*</span></label>
+          <input type="number" step="0.000001" id="zone_latitude" name="latitude" class="form-control" required placeholder="13.133900">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="zone_longitude">Longitude <span class="req">*</span></label>
+          <input type="number" step="0.000001" id="zone_longitude" name="longitude" class="form-control" required placeholder="77.567400">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="zone_micro_environment">Micro-Environment</label>
+          <select id="zone_micro_environment" name="micro_environment" class="form-select">
+            {% for env in MICRO_ENVIRONMENTS %}
+              <option value="{{ env }}">{{ env }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="zone_air_quality_context">Air Quality Condition</label>
+          <select id="zone_air_quality_context" name="air_quality_context" class="form-select">
+            {% for aq in AIR_QUALITY_CONTEXTS %}
+              <option value="{{ aq }}">{{ aq }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="zone_priority">Priority</label>
+          <select id="zone_priority" name="priority" class="form-select">
+            <option value="High">High</option>
+            <option value="Medium" selected>Medium</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="zone_notes">Notes</label>
+          <input type="text" id="zone_notes" name="notes" class="form-control" placeholder="Soil pit prep, guard needed...">
+        </div>
+      </div>
+
+      <div class="mt-2">
+        <button type="submit" class="btn btn-blue" style="width:100%;">Save as Plantation Zone</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Live Botanical Recommendation Preview -->
+  <div class="mt-3" style="padding-top:1.1rem;border-top:1px solid var(--border);">
+    <div class="flex-wrap" style="justify-content:space-between;">
+      <div>
+        <h3 class="card-title">Live Native Species Recommendations</h3>
+        <p class="card-subtitle" id="liveRecRationale">{{ default_rec.rationale }}</p>
+      </div>
+      <div class="flex-wrap" id="liveRecTags">
+        {% for lbl in default_rec.matched_labels %}
+          <span class="badge badge-forest">{{ lbl }}</span>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="species-card-grid" id="liveRecContainer">
+      {% for sp in default_rec.species %}
+        <div class="species-rec-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+            <h5>{{ sp.common_name }} ({{ sp.kannada_name }})</h5>
+            <span class="badge badge-healthy" style="font-size:0.68rem;">{{ sp.apti_rating }}</span>
+          </div>
+          <div class="species-rec-sci">{{ sp.scientific_name }}</div>
+          <p>{{ sp.benefit }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- Saved Replanting Zones Table -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Saved Plantation &amp; Replacement Zones ({{ zones|length }})</h2>
+      <p class="card-subtitle">All saved spots appear as Blue Sprout pins on the main Campus GIS Map.</p>
+    </div>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('export_replanting_csv') }}">Export Zones CSV</a>
+  </div>
+
+  {% if zones %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Zone</th>
+            <th>Origin</th>
+            <th>Priority</th>
+            <th>Site &amp; Air Condition</th>
+            <th>Recommended Native Species</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for z in zones %}
+            <tr>
+              <td>
+                <strong>{{ z.zone_name }}</strong>
+                <div class="text-small text-muted">{{ z.latitude|num(5) }}, {{ z.longitude|num(5) }}</div>
+                {% if z.notes %}
+                  <div class="text-small text-muted mt-1">{{ z.notes }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ 'badge-lost' if z.origin_type == 'Lost Tree Replacement' else 'badge-zone' }}">{{ z.origin_type }}</span>
+                {% if z.previous_tree_code %}
+                  <div class="text-small mt-1">Replaces <strong>{{ z.previous_tree_code }}</strong></div>
+                {% endif %}
+              </td>
+              <td><span class="badge {{ 'badge-high' if z.priority == 'High' else 'badge-medium' }}">{{ z.priority }}</span></td>
+              <td>
+                <div class="text-small"><strong>{{ z.micro_environment }}</strong></div>
+                <div class="text-small text-muted">{{ z.air_quality_context }}</div>
+              </td>
+              <td class="text-small" style="max-width:300px;">{{ z.recommended_species }}</td>
+              <td>
+                <div class="flex-wrap">
+                  <button type="button" class="btn btn-outline btn-sm" data-locate-lat="{{ z.latitude }}" data-locate-lng="{{ z.longitude }}">Map</button>
+                  <form method="post" action="{{ url_for('delete_planting_zone', zone_id=z.id) }}"
+                        onsubmit="return confirm('Remove plantation zone {{ z.zone_name }}?');">
+                    <button type="submit" class="btn btn-ghost-danger btn-sm">Remove</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h4>No Plantation Zones Saved Yet</h4>
+      <p class="mb-0">Click a barren spot on the map above or mark a fallen tree as &ldquo;No More&rdquo; to auto-populate a High-Priority replacement zone.</p>
+    </div>
+  {% endif %}
+</section>
+
+<script type="application/json" id="planner-map-data">{{ map_context|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/planner.js') }}"></script>
+{% endblock %}
