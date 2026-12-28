@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ tree.tree_code }} — {{ APP_TITLE }}{% endblock %}
+
+{% block content %}
+<div class="card-header section-gap" style="margin-bottom:1.1rem;">
+  <div>
+    <h1 class="card-title" style="font-size:1.5rem;">Edit Tree Record — {{ tree.tree_code }}</h1>
+    <p class="card-subtitle">All dashboard KPIs, charts, and CO₂ totals update automatically upon saving.</p>
+  </div>
+  <a class="btn btn-outline" href="{{ url_for('tree_profile', tree_id=tree.id) }}">&larr; Back to Profile</a>
+</div>
+
+<form method="post" action="{{ url_for('edit_tree', tree_id=tree.id) }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-grid">
+    <div class="form-group"><label class="form-label" for="tree_code">Tree ID</label><input type="text" id="tree_code" name="tree_code" class="form-control" required value="{{ tree.tree_code }}"></div>
+    <div class="form-group"><label class="form-label" for="record_source">Record Source</label><select id="record_source" name="record_source" class="form-select"><option value="verified" {% if tree.record_source == 'verified' %}selected{% endif %}>Verified Field Record</option><option value="sample" {% if tree.record_source == 'sample' %}selected{% endif %}>Sample Data</option></select></div>
+    <div class="form-group"><label class="form-label" for="common_name">Common Name</label><input type="text" id="common_name" name="common_name" class="form-control" required value="{{ tree.common_name }}"></div>
+    <div class="form-group"><label class="form-label" for="scientific_name">Scientific Name</label><input type="text" id="scientific_name" name="scientific_name" class="form-control" required value="{{ tree.scientific_name }}"></div>
+    <div class="form-group"><label class="form-label" for="kannada_name">Kannada / Local Name</label><input type="text" id="kannada_name" name="kannada_name" class="form-control" value="{{ tree.kannada_name }}"></div>
+    <div class="form-group"><label class="form-label" for="family_name">Family</label><input type="text" id="family_name" name="family_name" class="form-control" value="{{ tree.family_name }}"></div>
+    <div class="form-group"><label class="form-label" for="species_category">Category</label><select id="species_category" name="species_category" class="form-select">{% for cat in SPECIES_CATEGORIES %}<option value="{{ cat }}" {% if tree.species_category == cat %}selected{% endif %}>{{ cat }}</option>{% endfor %}</select></div>
+    <div class="form-group"><label class="form-label" for="health_status">Health Status</label><select id="health_status" name="health_status" class="form-select">{% for s in HEALTH_STATUSES %}<option value="{{ s }}" {% if tree.health_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+    <div class="form-group"><label class="form-label" for="girth_cm">Girth (cm)</label><input type="number" step="0.1" min="0.5" id="girth_cm" name="girth_cm" class="form-control" required value="{{ tree.girth_cm }}"></div>
+    <div class="form-group"><label class="form-label" for="height_m">Height (m)</label><input type="number" step="0.1" min="0.5" id="height_m" name="height_m" class="form-control" required value="{{ tree.height_m }}"></div>
+    <div class="form-group"><label class="form-label" for="zone_name">Zone</label><input type="text" id="zone_name" name="zone_name" class="form-control" value="{{ tree.zone_name }}"></div>
+    <div class="form-group"><label class="form-label" for="micro_environment">Micro-Environment</label><select id="micro_environment" name="micro_environment" class="form-select">{% for env in MICRO_ENVIRONMENTS %}<option value="{{ env }}" {% if tree.micro_environment == env %}selected{% endif %}>{{ env }}</option>{% endfor %}</select></div>
+    <div class="form-group"><label class="form-label" for="latitude">Latitude</label><input type="number" step="0.000001" id="latitude" name="latitude" class="form-control" required value="{{ tree.latitude }}"></div>
+    <div class="form-group"><label class="form-label" for="longitude">Longitude</label><input type="number" step="0.000001" id="longitude" name="longitude" class="form-control" required value="{{ tree.longitude }}"></div>
+    <div class="form-group full"><label class="form-label" for="characteristics">General Characteristics</label><textarea id="characteristics" name="characteristics" class="form-control">{{ tree.characteristics }}</textarea></div>
+    <div class="form-group full"><label class="form-label" for="ecological_uses">Ecological Importance</label><textarea id="ecological_uses" name="ecological_uses" class="form-control">{{ tree.ecological_uses }}</textarea></div>
+    <div class="form-group"><label class="form-label" for="medicinal_uses">Medicinal Uses</label><textarea id="medicinal_uses" name="medicinal_uses" class="form-control">{{ tree.medicinal_uses }}</textarea></div>
+    <div class="form-group"><label class="form-label" for="environmental_benefits">Environmental Benefits</label><textarea id="environmental_benefits" name="environmental_benefits" class="form-control">{{ tree.environmental_benefits }}</textarea></div>
+  </div>
+  <div class="mt-3 flex-wrap" style="justify-content:flex-end;">
+    <a class="btn btn-outline" href="{{ url_for('tree_profile', tree_id=tree.id) }}">Cancel</a>
+    <button type="submit" class="btn btn-primary">Save Changes</button>
+  </div>
+</form>
+{% endblock %}

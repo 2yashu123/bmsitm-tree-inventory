@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Identify Tree Using AI — {{ APP_TITLE }}{% endblock %}
+
+{% block content %}
+<div class="card-header section-gap" style="margin-bottom:1.1rem;">
+  <div>
+    <h1 class="card-title" style="font-size:1.55rem;">Identify Tree Using AI</h1>
+    <p class="card-subtitle">Capture or upload a real tree photograph to identify probable species, verify taxonomy via GBIF, and auto-fill the registration form.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('add_tree') }}">+ Go to Registration Form</a>
+</div>
+
+<section class="ai-panel">
+  <div class="card-header" style="margin-bottom:0.4rem;">
+    <div>
+      <h2 class="card-title">Step 1: Capture or Upload Photograph</h2>
+      <p class="card-subtitle">Active Provider: <strong>{{ AI_STATUS.active_provider }}</strong> &bull; {{ AI_STATUS.gbif_note }}</p>
+    </div>
+    <span class="badge {{ 'badge-verified' if AI_STATUS.configured else 'badge-sample' }}">
+      {{ 'Live AI Ready' if AI_STATUS.configured else 'AI Key Not Configured' }}
+    </span>
+  </div>
+
+  <div class="ai-upload-actions">
+    <label class="btn btn-emerald" style="cursor:pointer;">
+      &#128248; Capture with Camera
+      <input type="file" id="aiCameraInput" accept="image/jpeg,image/png,image/webp" capture="environment" class="hidden">
+    </label>
+    <label class="btn btn-primary" style="cursor:pointer;">
+      &#128193; Upload Existing Photo
+      <input type="file" id="aiUploadInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden">
+    </label>
+    <button type="button" class="btn btn-outline" id="aiAnalyzeBtn" disabled>Analyze &amp; Identify</button>
+    <span class="text-small text-muted" id="aiSelectedFileName">Supports JPG, JPEG, PNG, WEBP up to 10 MB</span>
+  </div>
+
+  <div class="ai-preview-grid hidden" id="aiPreviewWrap">
+    <img id="aiPreviewImg" class="ai-preview-img" src="" alt="Preview of selected tree photograph">
+    <div>
+      <div id="aiStatusBox" class="alert alert-info hidden"></div>
+      <div id="aiResultsContainer"></div>
+    </div>
+  </div>
+</section>
+
+<section class="card section-gap">
+  <h2 class="card-title mb-1">Step 2: Search &amp; Verify via GBIF + Reference Databases</h2>
+  <p class="card-subtitle mb-2">Works instantly without an AI API key. Cross-checks accepted scientific names, families, and botanical reference links.</p>
+  <div class="flex-wrap">
+    <input type="search" id="gbifSearchInput" class="form-control" style="max-width:440px;" placeholder="e.g., Peepal, Ficus religiosa, Azadirachta indica, Mango, Honge">
+    <button type="button" class="btn btn-emerald btn-sm" id="gbifSearchBtn">Search &amp; Verify</button>
+  </div>
+  <div id="gbifResultsContainer" class="mt-2"></div>
+</section>
+
+<section class="card">
+  <h2 class="card-title mb-2">How Live AI Tree Identification Works</h2>
+  <div class="grid-2">
+    <div class="metric-tile">
+      <div class="metric-tile-label">Option A — Pl@ntNet Identify API (Recommended)</div>
+      <p class="text-small mb-0 mt-1">Free tier: 500 identifications/day at <a href="https://my.plantnet.org/" target="_blank" rel="noopener">my.plantnet.org</a>. Set <code>PLANTNET_API_KEY</code> in your environment or Render dashboard to activate live multi-species AI scoring with confidence percentages.</p>
+    </div>
+    <div class="metric-tile">
+      <div class="metric-tile-label">Option B — Google Gemini Vision API</div>
+      <p class="text-small mb-0 mt-1">Optional vision fallback. Set <code>GEMINI_API_KEY</code> in environment variables if you prefer Gemini Vision (cross-verified automatically against GBIF taxonomy).</p>
+    </div>
+  </div>
+  <p class="text-small text-muted mt-2 mb-0">
+    <strong>Important:</strong> AI species identification <em>never</em> assumes tree health or estimates physical trunk girth / height from an ordinary photograph. Always record those measurements manually on site.
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/identify.js') }}"></script>
+{% endblock %}

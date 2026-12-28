@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}{{ APP_TITLE }}{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +23,7 @@
         </span>
         <span class="brand-text">
           <span class="brand-title">EcoCanopy</span>
-          <span class="brand-sub">Urban Tree Health Inventory &amp; Geotagging</span>
+          <span class="brand-sub">Tree Health Inventory, AI ID &amp; Geotagging</span>
         </span>
       </a>
 
@@ -35,7 +36,8 @@
       </button>
 
       <nav class="nav-links" id="navLinks" aria-label="Main navigation">
-        <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">Dashboard &amp; Map</a>
+        <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a class="nav-link {% if request.endpoint == 'identify_page' %}active{% endif %}" href="{{ url_for('identify_page') }}">AI Identify</a>
         <a class="nav-link {% if request.endpoint == 'add_tree' %}active{% endif %}" href="{{ url_for('add_tree') }}">+ Add Tree</a>
         <a class="nav-link {% if request.endpoint == 'planner' %}active{% endif %}" href="{{ url_for('planner') }}">
           Planner
@@ -43,7 +45,24 @@
             <span class="nav-badge" title="{{ NAV_PENDING_REPORTS }} pending citizen report(s)">{{ NAV_PENDING_REPORTS }}</span>
           {% endif %}
         </a>
-        <a class="nav-link {% if request.endpoint == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">Reports &amp; Export</a>
+        <a class="nav-link {% if request.endpoint == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">Reports</a>
+
+        {% if CURRENT_USER %}
+          <span class="nav-user-group">
+            {% if CURRENT_USER.role == 'admin' %}
+              <a class="nav-link {% if request.endpoint == 'manage_users' %}active{% endif %}" href="{{ url_for('manage_users') }}">Users</a>
+            {% endif %}
+            <span class="badge-role" title="Signed in as {{ CURRENT_USER.username }}">{{ CURRENT_USER.role|title }}</span>
+            <form method="post" action="{{ url_for('logout') }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="nav-logout-btn">Sign Out</button>
+            </form>
+          </span>
+        {% else %}
+          <a class="nav-link {% if request.endpoint in ('login', 'setup_admin') %}active{% endif %}" href="{{ url_for('login') }}">
+            {{ 'Sign In' if HAS_USERS else 'Setup Admin' }}
+          </a>
+        {% endif %}
       </nav>
     </div>
   </header>
@@ -69,8 +88,8 @@
 
   <footer class="site-footer no-print">
     <div class="container footer-inner">
-      <span><strong>EcoCanopy</strong> &mdash; Urban Tree Health Inventory &amp; Geotagging System &bull; Bengaluru ({{ MAP_CENTER_LAT }}&deg;N, {{ MAP_CENTER_LNG }}&deg;E)</span>
-      <span>Aligned with UN SDG 11 (Sustainable Cities) &bull; SDG 13 (Climate Action) &bull; SDG 15 (Life on Land)</span>
+      <span><strong>EcoCanopy</strong> &mdash; Tree Health Inventory, AI Identification &amp; Geotagging &bull; DB: <strong>{{ STORAGE_INFO.db_type }}</strong> &bull; AI: <strong>{{ AI_STATUS.active_provider }}</strong></span>
+      <span>UN SDG 11 &bull; SDG 13 &bull; SDG 15 &bull; Botanical verification: GBIF, IBP, Kew POWO, WFO</span>
     </div>
   </footer>
 

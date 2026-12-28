@@ -1,41 +1,82 @@
 {% extends "base.html" %}
-{% block title %}Add New Tree — {{ APP_TITLE }}{% endblock %}
+{% block title %}Add Tree &amp; AI Identify — {{ APP_TITLE }}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 {% endblock %}
 
 {% block content %}
-<div class="card-header section-gap" style="margin-bottom:1.15rem;">
+<div class="card-header section-gap" style="margin-bottom:1.1rem;">
   <div>
-    <h1 class="card-title" style="font-size:1.55rem;">Add New Tree / Field Data Entry</h1>
-    <p class="card-subtitle">Auto-assigns ID <span class="code-pill">{{ next_code }}</span> and generates a printable QR tag upon saving.</p>
+    <h1 class="card-title" style="font-size:1.55rem;">Add New Tree / Field Survey Entry</h1>
+    <p class="card-subtitle">Auto-assigns ID <span class="code-pill">{{ next_code }}</span> &bull; Use <strong>Identify Tree Using AI</strong> below to auto-fill botanical fields without guessing physical measurements.</p>
   </div>
-  <a class="btn btn-outline" href="{{ url_for('dashboard') }}">&larr; Back to Dashboard</a>
+  <a class="btn btn-outline" href="{{ url_for('dashboard') }}">&larr; Dashboard</a>
 </div>
 
+<!-- STEP 1: AI-Based Tree Identification Panel -->
+<section class="ai-panel" aria-label="Identify Tree Using AI">
+  <div class="card-header" style="margin-bottom:0.4rem;">
+    <div>
+      <h2 class="card-title">&#128247; Identify Tree Using AI</h2>
+      <p class="card-subtitle">Capture a mobile photo or upload an existing JPG/JPEG/PNG/WEBP image. Provider: <strong>{{ AI_STATUS.active_provider }}</strong>.</p>
+    </div>
+    <span class="badge {{ 'badge-verified' if AI_STATUS.configured else 'badge-sample' }}">
+      {{ 'Live AI Ready' if AI_STATUS.configured else 'AI Key Not Set (GBIF Search Active)' }}
+    </span>
+  </div>
+
+  <div class="ai-upload-actions">
+    <label class="btn btn-emerald" style="cursor:pointer;">
+      &#128248; Capture with Camera
+      <input type="file" id="aiCameraInput" accept="image/jpeg,image/png,image/webp" capture="environment" class="hidden">
+    </label>
+    <label class="btn btn-primary" style="cursor:pointer;">
+      &#128193; Upload Tree Photo
+      <input type="file" id="aiUploadInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden">
+    </label>
+    <button type="button" class="btn btn-outline" id="aiAnalyzeBtn" disabled>Identify Tree Using AI</button>
+    <span class="text-small text-muted" id="aiSelectedFileName">No image selected yet (original photo is preserved untouched)</span>
+  </div>
+
+  <div class="ai-preview-grid hidden" id="aiPreviewWrap">
+    <img id="aiPreviewImg" class="ai-preview-img" src="" alt="Preview of captured or uploaded tree photograph">
+    <div>
+      <div class="text-small text-muted">
+        <strong>Privacy &amp; Scientific Integrity:</strong> Species identification does <strong>not</strong> diagnose tree health or estimate girth/height from a photo. Review all auto-filled fields and measure physically on site.
+      </div>
+      <div id="aiStatusBox" class="alert alert-info mt-2 hidden"></div>
+      <div id="aiResultsContainer" class="mt-2"></div>
+    </div>
+  </div>
+
+  <!-- Live GBIF + Verified Local Reference Search (always works even without AI key!) -->
+  <div class="mt-2" style="padding-top:0.85rem;border-top:1px solid #cce7d8;">
+    <label class="form-label" for="gbifSearchInput">Or Search &amp; Verify Directly in GBIF + Local Botanical Reference (Free, No API Key)</label>
+    <div class="flex-wrap mt-1">
+      <input type="search" id="gbifSearchInput" class="form-control" style="max-width:420px;" placeholder="e.g., Peepal, Neem, Ficus religiosa, Honge, Mango">
+      <button type="button" class="btn btn-outline btn-sm" id="gbifSearchBtn">Search &amp; Verify</button>
+    </div>
+    <div id="gbifResultsContainer" class="mt-2"></div>
+  </div>
+</section>
+
+<!-- STEP 2: Tree Registration Form (Editable Auto-Fill + Manual Field Measurements) -->
 <form method="post" action="{{ url_for('add_tree') }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="ai_identified" id="ai_identified" value="{{ form_data.get('ai_identified', '0') }}">
+  <input type="hidden" name="ai_confidence" id="ai_confidence" value="{{ form_data.get('ai_confidence', '') }}">
+  <input type="hidden" name="ai_provider" id="ai_provider" value="{{ form_data.get('ai_provider', '') }}">
+  <input type="hidden" name="botanical_source_url" id="botanical_source_url" value="{{ form_data.get('botanical_source_url', '') }}">
+  <input type="hidden" name="gbif_usage_key" id="gbif_usage_key" value="{{ form_data.get('gbif_usage_key', '') }}">
+
   <div class="grid-form">
-    <!-- Left Column: Form Inputs -->
     <div class="card">
-      <h2 class="card-title mb-2">Botanical &amp; Site Information</h2>
+      <h2 class="card-title mb-2">Botanical Details (Auto-Filled &amp; Editable)</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label class="form-label" for="common_name">Common Name <span class="req">*</span></label>
-          <input type="text" id="common_name" name="common_name" class="form-control" required
-                 placeholder="e.g., Peepal / Sacred Fig" value="{{ form_data.get('common_name', '') }}">
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="scientific_name">Scientific Name <span class="req">*</span></label>
-          <input type="text" id="scientific_name" name="scientific_name" class="form-control" required
-                 placeholder="e.g., Ficus religiosa" value="{{ form_data.get('scientific_name', '') }}">
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="kannada_name">Local / Kannada Name</label>
-          <input type="text" id="kannada_name" name="kannada_name" class="form-control"
-                 placeholder="e.g., ಅರಳಿ ಮರ (Arali Mara)" value="{{ form_data.get('kannada_name', '') }}">
+          <label class="form-label" for="tree_code">Tree ID (Leave blank for {{ next_code }})</label>
+          <input type="text" id="tree_code" name="tree_code" class="form-control" placeholder="{{ next_code }}" value="{{ form_data.get('tree_code', '') }}">
         </div>
 
         <div class="form-group">
@@ -48,16 +89,64 @@
         </div>
 
         <div class="form-group">
+          <label class="form-label" for="common_name">Common Name <span class="req">*</span></label>
+          <input type="text" id="common_name" name="common_name" class="form-control" required placeholder="e.g., Peepal / Sacred Fig" value="{{ form_data.get('common_name', '') }}">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="scientific_name">Scientific Name <span class="req">*</span></label>
+          <div style="display:flex;gap:0.4rem;">
+            <input type="text" id="scientific_name" name="scientific_name" class="form-control" required placeholder="e.g., Ficus religiosa" value="{{ form_data.get('scientific_name', '') }}">
+            <button type="button" class="btn btn-outline btn-sm" id="verifySciBtn">Verify</button>
+          </div>
+          <span class="form-hint" id="verifySciMsg"></span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="kannada_name">Kannada / Local Name</label>
+          <input type="text" id="kannada_name" name="kannada_name" class="form-control" placeholder="e.g., ಅರಳಿ ಮರ (Arali Mara)" value="{{ form_data.get('kannada_name', '') }}">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="family_name">Botanical Family</label>
+          <input type="text" id="family_name" name="family_name" class="form-control" placeholder="e.g., Moraceae" value="{{ form_data.get('family_name', '') }}">
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="characteristics">General Characteristics</label>
+          <textarea id="characteristics" name="characteristics" class="form-control" placeholder="Leaf shape, bark, flowers, canopy habit...">{{ form_data.get('characteristics', '') }}</textarea>
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="ecological_uses">Ecological Importance</label>
+          <textarea id="ecological_uses" name="ecological_uses" class="form-control" placeholder="Habitat support, pollinators, root stability...">{{ form_data.get('ecological_uses', '') }}</textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="medicinal_uses">Documented Medicinal Uses</label>
+          <textarea id="medicinal_uses" name="medicinal_uses" class="form-control" placeholder="Only scientifically documented uses...">{{ form_data.get('medicinal_uses', '') }}</textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="environmental_benefits">Environmental Benefits</label>
+          <textarea id="environmental_benefits" name="environmental_benefits" class="form-control" placeholder="APTI, dust trapping, shade cooling...">{{ form_data.get('environmental_benefits', '') }}</textarea>
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:1.3rem 0;">
+
+      <h2 class="card-title mb-1">Field Measurements &amp; Health (Enter Manually On Site)</h2>
+      <p class="card-subtitle mb-2">Do not guess these values from an image—measure trunk girth, height, health, and location on site.</p>
+
+      <div class="form-grid">
+        <div class="form-group">
           <label class="form-label" for="girth_cm">Trunk Girth at Breast Height (cm) <span class="req">*</span></label>
-          <input type="number" step="0.1" min="1" id="girth_cm" name="girth_cm" class="form-control" required
-                 placeholder="e.g., 145" value="{{ form_data.get('girth_cm', '120') }}">
-          <span class="form-hint">Measured around trunk at ~1.37 m height.</span>
+          <input type="number" step="0.1" min="1" id="girth_cm" name="girth_cm" class="form-control" required placeholder="e.g., 145" value="{{ form_data.get('girth_cm', '') }}">
         </div>
 
         <div class="form-group">
           <label class="form-label" for="height_m">Estimated Tree Height (m) <span class="req">*</span></label>
-          <input type="number" step="0.1" min="0.5" id="height_m" name="height_m" class="form-control" required
-                 placeholder="e.g., 12.5" value="{{ form_data.get('height_m', '10') }}">
+          <input type="number" step="0.1" min="0.5" id="height_m" name="height_m" class="form-control" required placeholder="e.g., 12.5" value="{{ form_data.get('height_m', '') }}">
         </div>
 
         <div class="form-group">
@@ -70,13 +159,10 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="zone_name">Urban Zone</label>
-          <input list="urbanZonesList" id="zone_name" name="zone_name" class="form-control"
-                 placeholder="e.g., Central Botanical Lawn" value="{{ form_data.get('zone_name', 'Central Botanical Lawn') }}">
-          <datalist id="urbanZonesList">
-            {% for z in COMMON_ZONES %}
-              <option value="{{ z }}">
-            {% endfor %}
+          <label class="form-label" for="zone_name">Campus / Urban Zone</label>
+          <input list="zonesList" id="zone_name" name="zone_name" class="form-control" placeholder="e.g., Central Botanical Lawn" value="{{ form_data.get('zone_name', 'Central Botanical Lawn') }}">
+          <datalist id="zonesList">
+            {% for z in COMMON_ZONES %}<option value="{{ z }}">{% endfor %}
           </datalist>
         </div>
 
@@ -87,128 +173,85 @@
               <option value="{{ env }}" {% if form_data.get('micro_environment', MICRO_ENVIRONMENTS[1]) == env %}selected{% endif %}>{{ env }}</option>
             {% endfor %}
           </select>
-          <span class="form-hint">Logged from day one to guide species recommendations if replacement is ever needed.</span>
         </div>
 
-        <!-- Dynamic Loss Fields (only when status == No More) -->
         <div class="form-group full loss-fields-box hidden" id="addLossBox">
-          <strong style="display:block;margin-bottom:0.55rem;">Historical Loss Details (Auto-creates High-Priority Replanting Zone)</strong>
+          <strong style="display:block;margin-bottom:0.5rem;">Historical Loss Details (Auto-creates High-Priority Replanting Zone)</strong>
           <div class="form-grid">
             <div class="form-group">
               <label class="form-label" for="loss_reason">Loss Reason</label>
               <select id="loss_reason" name="loss_reason" class="form-select">
-                {% for r in LOSS_REASONS %}
-                  <option value="{{ r }}" {% if form_data.get('loss_reason') == r %}selected{% endif %}>{{ r }}</option>
-                {% endfor %}
+                {% for r in LOSS_REASONS %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
               </select>
             </div>
             <div class="form-group">
               <label class="form-label" for="loss_date">Loss Date</label>
-              <input type="date" id="loss_date" name="loss_date" class="form-control" value="{{ form_data.get('loss_date', TODAY_ISO) }}">
+              <input type="date" id="loss_date" name="loss_date" class="form-control" value="{{ TODAY_ISO }}">
             </div>
             <div class="form-group full">
-              <label class="form-label" for="air_quality_context">Local Air Quality Condition</label>
+              <label class="form-label" for="air_quality_context">Air Quality Condition</label>
               <select id="air_quality_context" name="air_quality_context" class="form-select">
-                {% for aq in AIR_QUALITY_CONTEXTS %}
-                  <option value="{{ aq }}" {% if form_data.get('air_quality_context') == aq %}selected{% endif %}>{{ aq }}</option>
-                {% endfor %}
+                {% for aq in AIR_QUALITY_CONTEXTS %}<option value="{{ aq }}">{{ aq }}</option>{% endfor %}
               </select>
             </div>
           </div>
         </div>
 
         <div class="form-group full">
-          <label class="form-label" for="ecological_uses">Ecological / Medicinal Uses</label>
-          <textarea id="ecological_uses" name="ecological_uses" class="form-control"
-                    placeholder="Shade, PM2.5 filtration, pollinator support, medicinal bark/leaves...">{{ form_data.get('ecological_uses', '') }}</textarea>
-        </div>
-
-        <div class="form-group full">
-          <label class="form-label" for="photo">Tree Photo Upload (Optional, PNG/JPG/WEBP up to 10 MB)</label>
-          <input type="file" id="photo" name="photo" class="form-control" accept=".png,.jpg,.jpeg,.webp,.gif,image/*">
+          <label class="form-label" for="photo">Original Tree Photograph (JPG, JPEG, PNG, WEBP up to 10 MB — saved unmodified)</label>
+          <input type="file" id="photo" name="photo" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" capture="environment">
+          <span class="form-hint">If you selected a photo in the AI Identifier above, it is automatically attached here.</span>
           <div class="photo-preview-box hidden" id="photoPreviewWrap">
-            <img id="photoPreviewImg" src="" alt="Selected tree photo preview">
+            <img id="photoPreviewImg" src="" alt="Original tree photograph preview">
           </div>
         </div>
       </div>
 
       <hr style="border:none;border-top:1px solid var(--border);margin:1.3rem 0;">
 
-      <h2 class="card-title mb-1">Geotagging Coordinates</h2>
-      <p class="card-subtitle mb-2">Use live device GPS or click/drag the pin on the map below (centered on Cubbon Park / MG Road, Bengaluru).</p>
-
+      <h2 class="card-title mb-1">GPS Coordinates</h2>
       <div class="gps-row">
         <button type="button" class="btn btn-emerald btn-sm" id="gpsCaptureBtn">&#128205; Auto-Capture GPS Location</button>
-        <span class="text-small text-muted" id="gpsStatus">Default center: Bengaluru ({{ MAP_CENTER_LAT }}, {{ MAP_CENTER_LNG }})</span>
+        <span class="text-small text-muted" id="gpsStatus">Click/drag pin on map or capture device GPS</span>
       </div>
-
       <div class="form-grid mb-2">
         <div class="form-group">
           <label class="form-label" for="latitude">Latitude <span class="req">*</span></label>
-          <input type="number" step="0.000001" id="latitude" name="latitude" class="form-control" required
-                 value="{{ form_data.get('latitude', MAP_CENTER_LAT) }}">
+          <input type="number" step="0.000001" id="latitude" name="latitude" class="form-control" required value="{{ form_data.get('latitude', MAP_CENTER_LAT) }}">
         </div>
         <div class="form-group">
           <label class="form-label" for="longitude">Longitude <span class="req">*</span></label>
-          <input type="number" step="0.000001" id="longitude" name="longitude" class="form-control" required
-                 value="{{ form_data.get('longitude', MAP_CENTER_LNG) }}">
+          <input type="number" step="0.000001" id="longitude" name="longitude" class="form-control" required value="{{ form_data.get('longitude', MAP_CENTER_LNG) }}">
         </div>
       </div>
-
-      <div id="pickerMap" class="leaflet-map-picker" aria-label="Pick tree coordinates on map"></div>
+      <div id="pickerMap" class="leaflet-map-picker"></div>
 
       <div class="mt-3 flex-wrap" style="justify-content:flex-end;">
         <a class="btn btn-outline" href="{{ url_for('dashboard') }}">Cancel</a>
-        <button type="submit" class="btn btn-primary">Save Tree &amp; Generate QR Code</button>
+        <button type="submit" class="btn btn-primary">Save Verified Tree &amp; Generate QR</button>
       </div>
     </div>
 
-    <!-- Right Sticky Column: Live CO2 Preview -->
     <aside class="sticky-col">
       <div class="card">
-        <h2 class="card-title mb-2">Live CO2 Sequestration Preview</h2>
+        <h2 class="card-title mb-2">Live CO₂ Sequestration Preview</h2>
         <div class="co2-highlight" id="co2HighlightBox">
-          <div class="co2-highlight-label" id="prevCo2Label">Estimated Active CO2 Sequestered</div>
+          <div class="co2-highlight-label" id="prevCo2Label">Estimated Active CO₂ Sequestered</div>
           <div class="co2-highlight-val" id="prevCo2Kg">0.00 kg</div>
-          <div class="text-small" id="prevCo2Tons" style="opacity:0.9;">0.0000 tons CO2 eq.</div>
+          <div class="text-small" id="prevCo2Tons" style="opacity:0.9;">0.0000 tons CO₂ eq.</div>
         </div>
-
         <div class="metrics-grid">
-          <div class="metric-tile">
-            <div class="metric-tile-label">DBH (m)</div>
-            <div class="metric-tile-value" id="prevDbh">0.0000 m</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-tile-label">Above-Ground Biomass</div>
-            <div class="metric-tile-value" id="prevAgb">0.00 kg</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-tile-label">Below-Ground Biomass</div>
-            <div class="metric-tile-value" id="prevBgb">0.00 kg</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-tile-label">Total Biomass</div>
-            <div class="metric-tile-value" id="prevBiomass">0.00 kg</div>
-          </div>
-          <div class="metric-tile" style="grid-column:1 / -1;">
-            <div class="metric-tile-label">Carbon Stored (50% Biomass)</div>
-            <div class="metric-tile-value" id="prevCarbon">0.00 kg C</div>
-          </div>
+          <div class="metric-tile"><div class="metric-tile-label">DBH (m)</div><div class="metric-tile-value" id="prevDbh">0.0000 m</div></div>
+          <div class="metric-tile"><div class="metric-tile-label">AGB</div><div class="metric-tile-value" id="prevAgb">0.00 kg</div></div>
+          <div class="metric-tile"><div class="metric-tile-label">BGB</div><div class="metric-tile-value" id="prevBgb">0.00 kg</div></div>
+          <div class="metric-tile"><div class="metric-tile-label">Total Biomass</div><div class="metric-tile-value" id="prevBiomass">0.00 kg</div></div>
+          <div class="metric-tile" style="grid-column:1 / -1;"><div class="metric-tile-label">Carbon Stored</div><div class="metric-tile-value" id="prevCarbon">0.00 kg C</div></div>
         </div>
-
-        <p class="form-hint mt-2 mb-0">
-          Allometric formula: DBH = (Girth/100)/&pi;, AGB = 0.25&times;DBH&sup2;&times;Height&times;600 kg/m&sup3;,
-          BGB = 0.26&times;AGB, Carbon = 0.50&times;Total Biomass, CO2 = Carbon&times;3.6663.
-        </p>
       </div>
 
       <div class="card">
-        <h3 class="card-title mb-1">QR Tag Preview Info</h3>
-        <p class="text-small text-muted mb-0">
-          When submitted, this tree receives unique code <span class="code-pill">{{ next_code }}</span>
-          and a local high-error-correction QR PNG in <code>static/qrcodes/</code> linking directly to its
-          mobile citizen-science profile page.
-        </p>
+        <h3 class="card-title mb-1">Photo Storage</h3>
+        <p class="text-small text-muted mb-0"><strong>Active backend:</strong> {{ STORAGE_INFO.photo_storage }}. Uploaded photos are validated with Pillow and saved at original quality linked directly to this tree's ID.</p>
       </div>
     </aside>
   </div>
@@ -217,5 +260,6 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/identify.js') }}"></script>
   <script src="{{ url_for('static', filename='js/add_tree.js') }}"></script>
 {% endblock %}

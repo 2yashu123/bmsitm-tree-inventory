@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ 'First-Run Admin Setup' if setup_mode else 'Sign In' }} — {{ APP_TITLE }}{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:480px;margin:2rem auto;padding:2rem;">
+  <span class="badge badge-forest mb-1">{{ 'Initial Setup' if setup_mode else 'Role-Based Access' }}</span>
+  <h1 class="card-title" style="font-size:1.45rem;">{{ 'Create Administrator Account' if setup_mode else 'Sign In to EcoCanopy' }}</h1>
+  <p class="card-subtitle mb-2">
+    {% if setup_mode %}
+      No accounts exist yet. Create your Administrator account to manage tree records, photo updates, and sample data (no hardcoded default password is stored in source code).
+    {% else %}
+      Sign in with your <strong>Admin</strong> or <strong>Surveyor</strong> account to register trees, edit records, or update original photographs. Public viewing and citizen QR reporting do not require login.
+    {% endif %}
+  </p>
+
+  <form method="post" action="{{ url_for('setup_admin' if setup_mode else 'login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+
+    <div class="form-group mb-1">
+      <label class="form-label" for="username">Username</label>
+      <input type="text" id="username" name="username" class="form-control" required autofocus placeholder="e.g., admin">
+    </div>
+
+    {% if setup_mode %}
+    <div class="form-group mb-1">
+      <label class="form-label" for="display_name">Full Name / Display Name</label>
+      <input type="text" id="display_name" name="display_name" class="form-control" required placeholder="e.g., Campus Sustainability Lead">
+    </div>
+    {% endif %}
+
+    <div class="form-group mb-1">
+      <label class="form-label" for="password">Password</label>
+      <input type="password" id="password" name="password" class="form-control" required {% if setup_mode %}minlength="8" placeholder="Minimum 8 characters"{% endif %}>
+    </div>
+
+    {% if setup_mode %}
+    <div class="form-group mb-2">
+      <label class="form-label" for="confirm_password">Confirm Password</label>
+      <input type="password" id="confirm_password" name="confirm_password" class="form-control" required minlength="8">
+    </div>
+    {% endif %}
+
+    <button type="submit" class="btn btn-primary mt-1" style="width:100%;">
+      {{ 'Create Admin & Sign In' if setup_mode else 'Sign In' }}
+    </button>
+  </form>
+</div>
+{% endblock %}

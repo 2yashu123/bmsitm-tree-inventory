@@ -6,7 +6,6 @@
 {% endblock %}
 
 {% block content %}
-<!-- Full-Bleed Rounded Hero Photo Banner -->
 <section class="profile-hero-banner">
   <img src="{{ tree.photo_url }}" alt="{{ tree.common_name }} ({{ tree.scientific_name }})">
   <div class="profile-hero-scrim" aria-hidden="true"></div>
@@ -15,66 +14,51 @@
       <div class="flex-wrap">
         <span class="code-pill">{{ tree.tree_code }}</span>
         <span class="badge badge-{{ tree.health_status|status_slug }}">{{ tree.health_status }}</span>
+        <span class="badge {{ 'badge-sample' if tree.is_sample else 'badge-verified' }}">{{ 'Sample Data' if tree.is_sample else 'Verified Field Record' }}</span>
+        {% if tree.ai_identified %}
+          <span class="badge badge-ai">AI ID{% if tree.ai_confidence is not none %} {{ tree.ai_confidence|num(1) }}%{% endif %}</span>
+        {% endif %}
         <span class="badge badge-glass">{{ tree.species_category }}</span>
         <span class="badge badge-glass">{{ tree.zone_name }}</span>
       </div>
       <h1 class="profile-hero-title">{{ tree.common_name }}</h1>
       <div class="profile-hero-names">
         <span><em>{{ tree.scientific_name }}</em></span>
-        {% if tree.kannada_name %}
-          <span>&bull;</span>
-          <strong>{{ tree.kannada_name }}</strong>
-        {% endif %}
+        {% if tree.family_name %}<span>&bull; {{ tree.family_name }}</span>{% endif %}
+        {% if tree.kannada_name %}<span>&bull;</span><strong>{{ tree.kannada_name }}</strong>{% endif %}
       </div>
     </div>
     <div class="flex-wrap">
-      <a class="btn btn-outline-light btn-sm" href="{{ url_for('dashboard') }}">&larr; Canopy Map</a>
-      <a class="btn btn-light btn-sm" href="{{ url_for('print_qr_tag', tree_id=tree.id) }}">Print QR Plaque</a>
+      <a class="btn btn-outline-light btn-sm" href="{{ url_for('dashboard') }}">&larr; Map</a>
+      <a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ tree.navigate_url }}">Navigate &nearr;</a>
+      <a class="btn btn-light btn-sm" href="{{ url_for('print_qr_tag', tree_id=tree.id) }}">Print QR</a>
+      {% if CURRENT_USER %}
+        <a class="btn btn-emerald btn-sm" href="{{ url_for('edit_tree', tree_id=tree.id) }}">Edit</a>
+      {% endif %}
     </div>
   </div>
 </section>
 
-<!-- Historical Loss & Auto-Replanting Recommendation Banner -->
 {% if tree.is_lost %}
 <section class="loss-banner section-gap">
   <div class="card-header" style="margin-bottom:0.5rem;">
     <div>
       <span class="badge badge-lost mb-1">Historical Loss Record</span>
-      <h2 style="margin:0.2rem 0;font-size:1.25rem;color:#111827;">
-        This tree is marked as &ldquo;{{ LOST_STATUS }}&rdquo;
-      </h2>
+      <h2 style="margin:0.2rem 0;font-size:1.2rem;color:#111827;">Marked as &ldquo;{{ LOST_STATUS }}&rdquo;</h2>
       <p class="text-small text-muted mb-0">
-        Reason: <strong>{{ tree.loss_reason or 'Not specified' }}</strong>
-        {% if tree.loss_date %} &bull; Date: <strong>{{ tree.loss_date }}</strong>{% endif %}
-        &bull; Excluded from active canopy CO2 totals (<strong>{{ tree.metrics.co2_sequestered_kg|num(2) }} kg CO2</strong> tracked under Carbon Lost).
+        Reason: <strong>{{ tree.loss_reason or 'Not specified' }}</strong>{% if tree.loss_date %} &bull; Date: <strong>{{ tree.loss_date }}</strong>{% endif %}
+        &bull; Excluded from active CO₂ totals (<strong>{{ tree.metrics.co2_sequestered_kg|num(2) }} kg CO₂</strong> tracked under Carbon Lost).
       </p>
     </div>
-    <a class="btn btn-blue btn-sm" href="{{ url_for('planner') }}">View on Replanting Planner</a>
+    <a class="btn btn-blue btn-sm" href="{{ url_for('planner') }}">Replanting Planner</a>
   </div>
-
   <div class="card mt-2" style="background:#ffffff;border-color:#bfdbfe;">
-    <div class="flex-wrap" style="justify-content:space-between;">
-      <div>
-        <h3 class="card-title" style="color:#1e3a8a;">Recommended Replacement Species for this Spot</h3>
-        <p class="card-subtitle">
-          Matched for <strong>{{ tree.micro_environment }}</strong> &amp; <strong>{{ default_air_context }}</strong>
-          {% if linked_zone %} &bull; Auto-pinned as <strong>{{ linked_zone.priority }}-Priority</strong> Replacement Zone{% endif %}
-        </p>
-      </div>
-      <div class="flex-wrap">
-        {% for lbl in replacement_rec.matched_labels %}
-          <span class="badge badge-zone">{{ lbl }}</span>
-        {% endfor %}
-      </div>
-    </div>
+    <h3 class="card-title" style="color:#1e3a8a;">Recommended Native Replacement Species</h3>
     <p class="text-small text-muted mt-1 mb-0">{{ replacement_rec.rationale }}</p>
     <div class="species-card-grid">
       {% for sp in replacement_rec.species %}
         <div class="species-rec-card">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-            <h5>{{ sp.common_name }} ({{ sp.kannada_name }})</h5>
-            <span class="badge badge-healthy" style="font-size:0.68rem;">{{ sp.apti_rating }}</span>
-          </div>
+          <h5>{{ sp.common_name }} ({{ sp.kannada_name }})</h5>
           <div class="species-rec-sci">{{ sp.scientific_name }}</div>
           <p>{{ sp.benefit }}</p>
         </div>
@@ -85,135 +69,108 @@
 {% endif %}
 
 <div class="grid-profile">
-  <!-- Main Left Column -->
   <div style="display:flex;flex-direction:column;gap:1.3rem;">
-    <!-- Botanical Details -->
     <section class="card">
-      <h2 class="card-title mb-2">Botanical &amp; Site Details</h2>
+      <h2 class="card-title mb-2">Botanical, Ecological &amp; Registration Details</h2>
       <div class="detail-list">
-        <div>
-          <div class="detail-item-label">Common Name</div>
-          <div class="detail-item-val">{{ tree.common_name }}</div>
-        </div>
-        <div>
-          <div class="detail-item-label">Scientific Name</div>
-          <div class="detail-item-val"><em>{{ tree.scientific_name }}</em></div>
-        </div>
-        <div>
-          <div class="detail-item-label">Local / Kannada Name</div>
-          <div class="detail-item-val">{{ tree.kannada_name or '—' }}</div>
-        </div>
-        <div>
-          <div class="detail-item-label">Category</div>
-          <div class="detail-item-val">{{ tree.species_category }}</div>
-        </div>
-        <div>
-          <div class="detail-item-label">Trunk Girth</div>
-          <div class="detail-item-val">{{ tree.girth_cm|num(1) }} cm</div>
-        </div>
-        <div>
-          <div class="detail-item-label">Height</div>
-          <div class="detail-item-val">{{ tree.height_m|num(1) }} m</div>
-        </div>
-        <div>
-          <div class="detail-item-label">Micro-Environment</div>
-          <div class="detail-item-val">{{ tree.micro_environment }}</div>
-        </div>
+        <div><div class="detail-item-label">Tree ID</div><div class="detail-item-val">{{ tree.tree_code }}</div></div>
+        <div><div class="detail-item-label">Record Source</div><div class="detail-item-val">{{ 'Sample Data (Wikimedia Commons)' if tree.is_sample else 'Verified Field Survey' }}</div></div>
+        <div><div class="detail-item-label">Common Name</div><div class="detail-item-val">{{ tree.common_name }}</div></div>
+        <div><div class="detail-item-label">Scientific Name</div><div class="detail-item-val"><em>{{ tree.scientific_name }}</em></div></div>
+        <div><div class="detail-item-label">Kannada / Local Name</div><div class="detail-item-val">{{ tree.kannada_name or '—' }}</div></div>
+        <div><div class="detail-item-label">Family</div><div class="detail-item-val">{{ tree.family_name or '—' }}</div></div>
+        <div><div class="detail-item-label">Species Category</div><div class="detail-item-val">{{ tree.species_category }}</div></div>
+        <div><div class="detail-item-label">Health Status</div><div class="detail-item-val"><span class="badge badge-{{ tree.health_status|status_slug }}">{{ tree.health_status }}</span></div></div>
+        <div><div class="detail-item-label">Trunk Girth</div><div class="detail-item-val">{{ tree.girth_cm|num(1) }} cm</div></div>
+        <div><div class="detail-item-label">Height</div><div class="detail-item-val">{{ tree.height_m|num(1) }} m</div></div>
+        <div><div class="detail-item-label">Location / Zone</div><div class="detail-item-val">{{ tree.zone_name }} ({{ tree.micro_environment }})</div></div>
         <div>
           <div class="detail-item-label">GPS Coordinates</div>
-          <div class="detail-item-val" style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <div class="detail-item-val flex-wrap">
             <span>{{ tree.latitude|num(5) }}, {{ tree.longitude|num(5) }}</span>
-            <button type="button" class="btn btn-outline btn-sm" id="copyCoordsBtn">Copy GPS</button>
+            <button type="button" class="btn btn-outline btn-sm" id="copyCoordsBtn">Copy</button>
           </div>
         </div>
+        <div><div class="detail-item-label">Date of Registration</div><div class="detail-item-val">{{ tree.created_at }}</div></div>
+        <div><div class="detail-item-label">Last Updated</div><div class="detail-item-val">{{ tree.updated_at }}</div></div>
       </div>
 
-      <div class="mt-2" style="padding-top:0.9rem;border-top:1px solid var(--border);">
-        <div class="detail-item-label">Ecological / Medicinal Uses</div>
-        <p class="mt-1 mb-0 text-small" style="color:var(--text-main);">
-          {{ tree.ecological_uses or 'Ecological notes have not been added yet.' }}
-        </p>
+      {% if tree.ai_identified %}
+        <div class="mt-2 text-small" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:0.65rem 0.8rem;">
+          <strong>AI Identification Provenance:</strong> {{ tree.ai_provider or 'AI Provider' }}
+          {% if tree.ai_confidence is not none %} &bull; Confidence: <strong>{{ tree.ai_confidence|num(1) }}%</strong>{% endif %}
+        </div>
+      {% endif %}
+
+      <div class="mt-2" style="padding-top:0.85rem;border-top:1px solid var(--border);display:grid;gap:0.7rem;">
+        {% if tree.characteristics %}<div><div class="detail-item-label">General Characteristics</div><p class="text-small mb-0 mt-1">{{ tree.characteristics }}</p></div>{% endif %}
+        <div><div class="detail-item-label">Ecological Importance</div><p class="text-small mb-0 mt-1">{{ tree.ecological_uses or 'Not recorded yet.' }}</p></div>
+        {% if tree.medicinal_uses %}<div><div class="detail-item-label">Documented Medicinal Uses</div><p class="text-small mb-0 mt-1">{{ tree.medicinal_uses }}</p></div>{% endif %}
+        {% if tree.environmental_benefits %}<div><div class="detail-item-label">Environmental Benefits</div><p class="text-small mb-0 mt-1">{{ tree.environmental_benefits }}</p></div>{% endif %}
+      </div>
+
+      <div class="mt-2" style="padding-top:0.75rem;border-top:1px solid var(--border);">
+        <div class="detail-item-label mb-1">External Botanical Verification Sources</div>
+        <div class="botanical-links">
+          <a class="botanical-link-pill" target="_blank" rel="noopener" href="{{ tree.botanical_links.gbif }}">GBIF{% if tree.gbif_usage_key %} #{{ tree.gbif_usage_key }}{% endif %} &nearr;</a>
+          <a class="botanical-link-pill" target="_blank" rel="noopener" href="{{ tree.botanical_links.india_biodiversity }}">India Biodiversity Portal &nearr;</a>
+          <a class="botanical-link-pill" target="_blank" rel="noopener" href="{{ tree.botanical_links.kew_powo }}">Kew POWO &nearr;</a>
+          <a class="botanical-link-pill" target="_blank" rel="noopener" href="{{ tree.botanical_links.wfo }}">World Flora Online &nearr;</a>
+        </div>
       </div>
     </section>
 
-    <!-- Before vs. After Health Timeline -->
+    <!-- Before vs After Health Timeline -->
     <section class="card">
       <div class="card-header">
         <div>
           <h2 class="card-title">Before vs. After Health Timeline</h2>
-          <p class="card-subtitle">Hover photos to zoom in and compare real visual health progression over time.</p>
+          <p class="card-subtitle">Hover photos to zoom and compare inspection progress over time.</p>
         </div>
         {% if inspections|length >= 2 %}
-          <span class="badge badge-forest" id="compareGirthDelta">
-            {{ '+' if girth_delta > 0 else '' }}{{ girth_delta|num(1) }} cm girth change
-          </span>
+          <span class="badge badge-forest" id="compareGirthDelta">{{ '+' if girth_delta > 0 else '' }}{{ girth_delta|num(1) }} cm girth change</span>
         {% endif %}
       </div>
 
       {% if inspections %}
         {% if inspections|length >= 2 %}
           <div class="compare-controls">
-            <select id="beforeSelect" class="form-select" aria-label="Select Before inspection">
-              {% for ins in inspections %}
-                <option value="{{ loop.index0 }}" {% if loop.first %}selected{% endif %}>
-                  Before: {{ ins.inspection_date }} — {{ ins.health_status }}
-                </option>
-              {% endfor %}
+            <select id="beforeSelect" class="form-select">
+              {% for ins in inspections %}<option value="{{ loop.index0 }}" {% if loop.first %}selected{% endif %}>Before: {{ ins.inspection_date }} — {{ ins.health_status }}</option>{% endfor %}
             </select>
             <strong style="color:var(--text-soft);">vs.</strong>
-            <select id="afterSelect" class="form-select" aria-label="Select After inspection">
-              {% for ins in inspections %}
-                <option value="{{ loop.index0 }}" {% if loop.last %}selected{% endif %}>
-                  After: {{ ins.inspection_date }} — {{ ins.health_status }}
-                </option>
-              {% endfor %}
+            <select id="afterSelect" class="form-select">
+              {% for ins in inspections %}<option value="{{ loop.index0 }}" {% if loop.last %}selected{% endif %}>After: {{ ins.inspection_date }} — {{ ins.health_status }}</option>{% endfor %}
             </select>
           </div>
         {% endif %}
 
         <div class="compare-grid mb-2">
           <div class="compare-pane">
-            <div class="compare-img-frame">
-              <img id="beforeImg" src="{{ before_insp.photo_url }}" alt="Before inspection photograph">
-              <span class="compare-pill">Before</span>
-            </div>
+            <div class="compare-img-frame"><img id="beforeImg" src="{{ before_insp.photo_url }}" alt="Before snapshot"><span class="compare-pill">Before</span></div>
             <div class="compare-meta">
-              <div class="flex-wrap" style="justify-content:space-between;">
-                <strong id="beforeDate">{{ before_insp.inspection_date }}</strong>
-                <span id="beforeStatus" class="badge badge-{{ before_insp.health_status|status_slug }}">{{ before_insp.health_status }}</span>
-              </div>
+              <div class="flex-wrap" style="justify-content:space-between;"><strong id="beforeDate">{{ before_insp.inspection_date }}</strong><span id="beforeStatus" class="badge badge-{{ before_insp.health_status|status_slug }}">{{ before_insp.health_status }}</span></div>
               <div class="text-small text-muted mt-1">Girth: <strong id="beforeGirth">{{ before_insp.girth_cm|num(1) }} cm</strong></div>
-              <p class="text-small mt-1 mb-0" id="beforeNotes">{{ before_insp.notes or 'No field notes recorded.' }}</p>
+              <p class="text-small mt-1 mb-0" id="beforeNotes">{{ before_insp.notes or 'No notes.' }}</p>
             </div>
           </div>
-
           <div class="compare-pane">
-            <div class="compare-img-frame">
-              <img id="afterImg" src="{{ after_insp.photo_url }}" alt="After inspection photograph">
-              <span class="compare-pill after">After</span>
-            </div>
+            <div class="compare-img-frame"><img id="afterImg" src="{{ after_insp.photo_url }}" alt="After snapshot"><span class="compare-pill after">After</span></div>
             <div class="compare-meta">
-              <div class="flex-wrap" style="justify-content:space-between;">
-                <strong id="afterDate">{{ after_insp.inspection_date }}</strong>
-                <span id="afterStatus" class="badge badge-{{ after_insp.health_status|status_slug }}">{{ after_insp.health_status }}</span>
-              </div>
+              <div class="flex-wrap" style="justify-content:space-between;"><strong id="afterDate">{{ after_insp.inspection_date }}</strong><span id="afterStatus" class="badge badge-{{ after_insp.health_status|status_slug }}">{{ after_insp.health_status }}</span></div>
               <div class="text-small text-muted mt-1">Girth: <strong id="afterGirth">{{ after_insp.girth_cm|num(1) }} cm</strong></div>
-              <p class="text-small mt-1 mb-0" id="afterNotes">{{ after_insp.notes or 'No field notes recorded.' }}</p>
+              <p class="text-small mt-1 mb-0" id="afterNotes">{{ after_insp.notes or 'No notes.' }}</p>
             </div>
           </div>
         </div>
 
-        <h3 class="card-title mt-3 mb-1" style="font-size:0.96rem;">Chronological Inspection Log</h3>
         <div class="timeline">
           {% for ins in inspections_desc %}
             <div class="timeline-item is-{{ ins.health_status|status_slug }}">
               <div class="timeline-card">
                 <div class="flex-wrap" style="justify-content:space-between;">
                   <strong>{{ ins.inspection_date }}</strong>
-                  <div class="flex-wrap">
-                    <span class="badge badge-forest">{{ ins.girth_cm|num(1) }} cm</span>
-                    <span class="badge badge-{{ ins.health_status|status_slug }}">{{ ins.health_status }}</span>
-                  </div>
+                  <div class="flex-wrap"><span class="badge badge-forest">{{ ins.girth_cm|num(1) }} cm</span><span class="badge badge-{{ ins.health_status|status_slug }}">{{ ins.health_status }}</span></div>
                 </div>
                 <p class="text-small text-muted mt-1 mb-0">{{ ins.notes or 'Routine check logged.' }}</p>
               </div>
@@ -221,112 +178,57 @@
           {% endfor %}
         </div>
       {% else %}
-        <div class="empty-state">
-          <p class="mb-0">No inspections logged yet. Add the first inspection below to start tracking health over time.</p>
-        </div>
+        <div class="empty-state">No inspections logged yet.</div>
       {% endif %}
 
-      <!-- Log New Inspection Form -->
-      <div style="margin-top:1.35rem;padding-top:1.15rem;border-top:1px solid var(--border);">
+      {% if CURRENT_USER %}
+      <div style="margin-top:1.3rem;padding-top:1.1rem;border-top:1px solid var(--border);">
         <h3 class="card-title mb-2">Log New Health Inspection</h3>
         <form method="post" action="{{ url_for('add_inspection', tree_id=tree.id) }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="form-grid">
-            <div class="form-group">
-              <label class="form-label" for="inspection_date">Inspection Date</label>
-              <input type="date" id="inspection_date" name="inspection_date" class="form-control" value="{{ TODAY_ISO }}" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="insp_health_status">Observed Status</label>
-              <select id="insp_health_status" name="health_status" class="form-select">
-                {% for s in HEALTH_STATUSES %}
-                  <option value="{{ s }}" {% if tree.health_status == s %}selected{% endif %}>{{ s }}</option>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="insp_girth">Updated Girth (cm)</label>
-              <input type="number" step="0.1" min="0.5" id="insp_girth" name="girth_cm" class="form-control" value="{{ tree.girth_cm|num(1)|replace(',', '') }}">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="insp_photo">New Snapshot Photo</label>
-              <input type="file" id="insp_photo" name="photo" class="form-control" accept=".png,.jpg,.jpeg,.webp,.gif,image/*">
-            </div>
-
+            <div class="form-group"><label class="form-label" for="inspection_date">Date</label><input type="date" id="inspection_date" name="inspection_date" class="form-control" value="{{ TODAY_ISO }}" required></div>
+            <div class="form-group"><label class="form-label" for="insp_health_status">Observed Status</label><select id="insp_health_status" name="health_status" class="form-select">{% for s in HEALTH_STATUSES %}<option value="{{ s }}" {% if tree.health_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+            <div class="form-group"><label class="form-label" for="insp_girth">Girth (cm)</label><input type="number" step="0.1" min="0.5" id="insp_girth" name="girth_cm" class="form-control" value="{{ tree.girth_cm|num(1)|replace(',', '') }}"></div>
+            <div class="form-group"><label class="form-label" for="insp_photo">Original Photo (JPG/PNG/WEBP)</label><input type="file" id="insp_photo" name="photo" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" capture="environment"></div>
             <div class="form-group full hidden loss-fields-box" id="inspLossExtra">
               <div class="form-grid">
-                <div class="form-group">
-                  <label class="form-label" for="insp_loss_reason">Loss Reason</label>
-                  <select id="insp_loss_reason" name="loss_reason" class="form-select">
-                    {% for r in LOSS_REASONS %}
-                      <option value="{{ r }}">{{ r }}</option>
-                    {% endfor %}
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="insp_air_ctx">Local Air Quality</label>
-                  <select id="insp_air_ctx" name="air_quality_context" class="form-select">
-                    {% for aq in AIR_QUALITY_CONTEXTS %}
-                      <option value="{{ aq }}" {% if default_air_context == aq %}selected{% endif %}>{{ aq }}</option>
-                    {% endfor %}
-                  </select>
-                </div>
+                <div class="form-group"><label class="form-label" for="insp_loss_reason">Loss Reason</label><select id="insp_loss_reason" name="loss_reason" class="form-select">{% for r in LOSS_REASONS %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></div>
+                <div class="form-group"><label class="form-label" for="insp_air_ctx">Air Quality</label><select id="insp_air_ctx" name="air_quality_context" class="form-select">{% for aq in AIR_QUALITY_CONTEXTS %}<option value="{{ aq }}">{{ aq }}</option>{% endfor %}</select></div>
               </div>
             </div>
-
-            <div class="form-group full">
-              <label class="form-label" for="insp_notes">Inspection Notes</label>
-              <textarea id="insp_notes" name="notes" class="form-control" placeholder="Leaf density, watering need, pest signs, root collar condition..."></textarea>
-            </div>
+            <div class="form-group full"><label class="form-label" for="insp_notes">Notes</label><textarea id="insp_notes" name="notes" class="form-control"></textarea></div>
           </div>
-          <div class="mt-2">
-            <button type="submit" class="btn btn-emerald">Save Inspection Entry</button>
-          </div>
+          <div class="mt-2"><button type="submit" class="btn btn-emerald">Save Inspection Entry</button></div>
         </form>
       </div>
+      {% else %}
+        <div class="text-small text-muted mt-2"><a href="{{ url_for('login', next=request.path) }}">Sign in</a> as Surveyor/Admin to log inspections or update the tree photograph.</div>
+      {% endif %}
     </section>
 
-    <!-- Citizen Science Report Tree Issue Form -->
-    <section class="card" id="citizenReportSection">
+    <!-- Public Citizen Science Report Form -->
+    <section class="card">
       <h2 class="card-title mb-1">Citizen Science: Report Tree Issue</h2>
-      <p class="card-subtitle mb-2">Scanned this tree&rsquo;s QR tag? Alert the urban forestry team directly.</p>
+      <p class="card-subtitle mb-2">No login needed — scan the QR tag and alert maintenance staff directly.</p>
       <form method="post" action="{{ url_for('submit_citizen_report', tree_id=tree.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-grid">
-          <div class="form-group">
-            <label class="form-label" for="issue_type">Issue Type</label>
-            <select id="issue_type" name="issue_type" class="form-select">
-              {% for issue in ISSUE_TYPES %}
-                <option value="{{ issue }}">{{ issue }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="form-group full">
-            <label class="form-label" for="report_description">Observation Details <span class="req">*</span></label>
-            <textarea id="report_description" name="description" class="form-control" required
-                      placeholder="Describe wilting branches, pests, bark damage, or fallen trunk location..."></textarea>
-          </div>
+          <div class="form-group"><label class="form-label" for="issue_type">Issue Type</label><select id="issue_type" name="issue_type" class="form-select">{% for issue in ISSUE_TYPES %}<option value="{{ issue }}">{{ issue }}</option>{% endfor %}</select></div>
+          <div class="form-group full"><label class="form-label" for="report_description">Observation Details <span class="req">*</span></label><textarea id="report_description" name="description" class="form-control" required></textarea></div>
         </div>
-        <div class="mt-2">
-          <button type="submit" class="btn btn-primary">Submit Public Alert</button>
-        </div>
+        <div class="mt-2"><button type="submit" class="btn btn-primary">Submit Public Alert</button></div>
       </form>
 
       {% if reports %}
-        <div class="mt-3" style="padding-top:0.9rem;border-top:1px solid var(--border);">
-          <h3 class="card-title mb-1" style="font-size:0.94rem;">Recent Citizen Reports ({{ reports|length }})</h3>
-          <div style="display:flex;flex-direction:column;gap:0.55rem;">
-            {% for rep in reports %}
-              <div class="timeline-card">
-                <div class="flex-wrap" style="justify-content:space-between;">
-                  <strong>{{ rep.issue_type }}</strong>
-                  <div class="flex-wrap">
-                    <span class="text-small text-muted">{{ rep.reported_at }}</span>
-                    <span class="badge badge-{{ (rep.status or 'pending')|lower }}">{{ rep.status }}</span>
-                  </div>
-                </div>
-                <p class="text-small text-muted mt-1 mb-0">{{ rep.description }}</p>
-              </div>
-            {% endfor %}
-          </div>
+        <div class="mt-3" style="padding-top:0.9rem;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.55rem;">
+          <h3 class="card-title mb-0" style="font-size:0.94rem;">Recent Citizen Reports ({{ reports|length }})</h3>
+          {% for rep in reports %}
+            <div class="timeline-card">
+              <div class="flex-wrap" style="justify-content:space-between;"><strong>{{ rep.issue_type }}</strong><div class="flex-wrap"><span class="text-small text-muted">{{ rep.reported_at }}</span><span class="badge badge-{{ (rep.status or 'pending')|lower }}">{{ rep.status }}</span></div></div>
+              <p class="text-small text-muted mt-1 mb-0">{{ rep.description }}</p>
+            </div>
+          {% endfor %}
         </div>
       {% endif %}
     </section>
@@ -337,108 +239,79 @@
     <div class="card">
       <h2 class="card-title mb-2">Ecosystem Impact</h2>
       <div class="co2-highlight {% if tree.is_lost %}is-lost{% endif %}">
-        <div class="co2-highlight-label">
-          {% if tree.is_lost %}Historical CO2 Lost (Excluded from Active Total){% else %}CO2 Sequestered{% endif %}
-        </div>
+        <div class="co2-highlight-label">{{ 'Historical CO₂ Lost' if tree.is_lost else 'CO₂ Sequestered' }}</div>
         <div class="co2-highlight-val">{{ tree.metrics.co2_sequestered_kg|num(2) }} kg</div>
-        <div class="text-small" style="opacity:0.9;">{{ tree.metrics.co2_sequestered_tons|num(4) }} metric tons CO2 eq.</div>
+        <div class="text-small" style="opacity:0.9;">{{ tree.metrics.co2_sequestered_tons|num(4) }} metric tons CO₂ eq.</div>
       </div>
-
       <div class="metrics-grid">
-        <div class="metric-tile">
-          <div class="metric-tile-label">DBH</div>
-          <div class="metric-tile-value">{{ tree.metrics.dbh_m|num(4) }} m</div>
-        </div>
-        <div class="metric-tile">
-          <div class="metric-tile-label">AGB</div>
-          <div class="metric-tile-value">{{ tree.metrics.agb_kg|num(2) }} kg</div>
-        </div>
-        <div class="metric-tile">
-          <div class="metric-tile-label">BGB</div>
-          <div class="metric-tile-value">{{ tree.metrics.bgb_kg|num(2) }} kg</div>
-        </div>
-        <div class="metric-tile">
-          <div class="metric-tile-label">Total Biomass</div>
-          <div class="metric-tile-value">{{ tree.metrics.total_biomass_kg|num(2) }} kg</div>
-        </div>
-        <div class="metric-tile" style="grid-column:1 / -1;">
-          <div class="metric-tile-label">Carbon Stored</div>
-          <div class="metric-tile-value">{{ tree.metrics.carbon_stored_kg|num(2) }} kg C</div>
-        </div>
+        <div class="metric-tile"><div class="metric-tile-label">DBH</div><div class="metric-tile-value">{{ tree.metrics.dbh_m|num(4) }} m</div></div>
+        <div class="metric-tile"><div class="metric-tile-label">AGB</div><div class="metric-tile-value">{{ tree.metrics.agb_kg|num(2) }} kg</div></div>
+        <div class="metric-tile"><div class="metric-tile-label">BGB</div><div class="metric-tile-value">{{ tree.metrics.bgb_kg|num(2) }} kg</div></div>
+        <div class="metric-tile"><div class="metric-tile-label">Biomass</div><div class="metric-tile-value">{{ tree.metrics.total_biomass_kg|num(2) }} kg</div></div>
+        <div class="metric-tile" style="grid-column:1 / -1;"><div class="metric-tile-label">Carbon Stored</div><div class="metric-tile-value">{{ tree.metrics.carbon_stored_kg|num(2) }} kg C</div></div>
       </div>
     </div>
 
-    {% if not tree.is_lost %}
+    {% if CURRENT_USER %}
+    <div class="card">
+      <h3 class="card-title mb-1">Update Original Photograph</h3>
+      <p class="card-subtitle mb-2">Saves exact uploaded JPG/PNG/WEBP linked to {{ tree.tree_code }}.</p>
+      <form method="post" action="{{ url_for('update_tree_photo', tree_id=tree.id) }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="file" name="photo" class="form-control mb-1" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" capture="environment" required>
+        <button type="submit" class="btn btn-emerald btn-sm" style="width:100%;">Upload &amp; Replace Photo</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if CURRENT_USER and CURRENT_USER.role == 'admin' and not tree.is_lost %}
     <div class="card" style="border-left:4px solid #1f2937;">
-      <h2 class="card-title mb-1">Mark Tree as No More (Removed/Fallen)</h2>
-      <p class="card-subtitle mb-2">
-        Preserves this tree&rsquo;s historical carbon record and automatically pins a High-Priority native replanting zone at its exact GPS coordinates.
-      </p>
-      <form method="post" action="{{ url_for('mark_lost_route', tree_id=tree.id) }}"
-            onsubmit="return confirm('Mark {{ tree.tree_code }} as No More (Removed/Fallen) and auto-create a High-Priority replacement zone?');">
-        <div class="form-group mb-1">
-          <label class="form-label" for="mark_loss_reason">Loss Reason</label>
-          <select id="mark_loss_reason" name="loss_reason" class="form-select">
-            {% for r in LOSS_REASONS %}
-              <option value="{{ r }}">{{ r }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="form-group mb-1">
-          <label class="form-label" for="mark_loss_date">Loss Date</label>
-          <input type="date" id="mark_loss_date" name="loss_date" class="form-control" value="{{ TODAY_ISO }}">
-        </div>
-        <div class="form-group mb-1">
-          <label class="form-label" for="mark_air_ctx">Air Quality Condition</label>
-          <select id="mark_air_ctx" name="air_quality_context" class="form-select">
-            {% for aq in AIR_QUALITY_CONTEXTS %}
-              <option value="{{ aq }}" {% if default_air_context == aq %}selected{% endif %}>{{ aq }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="form-group mb-2">
-          <label class="form-label" for="mark_loss_notes">Remarks</label>
-          <input type="text" id="mark_loss_notes" name="notes" class="form-control" placeholder="Optional incident details">
-        </div>
-        <button type="submit" class="btn btn-dark" style="width:100%;">Confirm Loss &amp; Generate Replanting Plan</button>
+      <h3 class="card-title mb-1">Mark Tree as No More</h3>
+      <form method="post" action="{{ url_for('mark_lost_route', tree_id=tree.id) }}" onsubmit="return confirm('Mark {{ tree.tree_code }} as No More and auto-create a High-Priority replanting zone?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="loss_reason" class="form-select mb-1">{% for r in LOSS_REASONS %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+        <input type="date" name="loss_date" class="form-control mb-1" value="{{ TODAY_ISO }}">
+        <select name="air_quality_context" class="form-select mb-1">{% for aq in AIR_QUALITY_CONTEXTS %}<option value="{{ aq }}">{{ aq }}</option>{% endfor %}</select>
+        <input type="text" name="notes" class="form-control mb-2" placeholder="Remarks">
+        <button type="submit" class="btn btn-dark btn-sm" style="width:100%;">Confirm Loss &amp; Plan Replanting</button>
       </form>
     </div>
     {% endif %}
 
     <div class="card">
       <div class="qr-box">
-        <h2 class="card-title mb-0">Tree QR Tag</h2>
-        {% if tree.qr_exists %}
-          <img src="{{ tree.qr_url }}" alt="QR code for {{ tree.tree_code }}">
-        {% else %}
-          <div class="empty-state" style="width:100%;padding:1rem;">QR code is being prepared.</div>
-        {% endif %}
-        <div class="text-small text-muted">
-          Scan to view <strong>{{ tree.tree_code }}</strong> profile &amp; report issues.
-        </div>
+        <h3 class="card-title mb-0">Tree QR Tag</h3>
+        {% if tree.qr_exists %}<img src="{{ tree.qr_url }}" alt="QR code for {{ tree.tree_code }}">{% endif %}
         <div class="flex-wrap" style="justify-content:center;">
           <a class="btn btn-primary btn-sm" href="{{ url_for('print_qr_tag', tree_id=tree.id) }}">Printable Plaque</a>
-          {% if tree.qr_exists %}
-            <a class="btn btn-outline btn-sm" href="{{ tree.qr_url }}" download="{{ tree.tree_code }}_QR.png">Download PNG</a>
-          {% endif %}
+          {% if tree.qr_exists %}<a class="btn btn-outline btn-sm" href="{{ tree.qr_url }}" download="{{ tree.tree_code }}_QR.png">Download PNG</a>{% endif %}
         </div>
       </div>
     </div>
 
     <div class="card">
-      <h3 class="card-title mb-2">Tree Location</h3>
-      <div id="treeMiniMap" class="leaflet-map-sm" aria-label="Tree location map"></div>
+      <div class="card-header" style="margin-bottom:0.6rem;">
+        <h3 class="card-title">Exact Location</h3>
+        <a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ tree.navigate_url }}">Navigate &nearr;</a>
+      </div>
+      <div id="treeMiniMap" class="leaflet-map-sm"></div>
     </div>
+
+    {% if CURRENT_USER and CURRENT_USER.role == 'admin' %}
+    <div class="card">
+      <form method="post" action="{{ url_for('delete_tree', tree_id=tree.id) }}" onsubmit="return confirm('Permanently delete {{ tree.tree_code }} and all linked inspections/reports?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost-danger btn-sm" style="width:100%;">Delete Tree Record (Admin)</button>
+      </form>
+    </div>
+    {% endif %}
   </aside>
 </div>
 
 <script type="application/json" id="tree-profile-data">{{ {
-  'tree_code': tree.tree_code,
-  'common_name': tree.common_name,
-  'zone_name': tree.zone_name,
-  'health_status': tree.health_status,
-  'latitude': tree.latitude,
-  'longitude': tree.longitude
+  'tree_code': tree.tree_code, 'common_name': tree.common_name,
+  'zone_name': tree.zone_name, 'health_status': tree.health_status,
+  'latitude': tree.latitude, 'longitude': tree.longitude
 }|tojson }}</script>
 <script type="application/json" id="tree-inspections-data">{{ inspections|tojson }}</script>
 {% endblock %}

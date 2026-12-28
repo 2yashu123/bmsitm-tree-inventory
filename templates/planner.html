@@ -44,7 +44,7 @@
             </div>
             <p class="text-small mt-1 mb-1">{{ rep.description }}</p>
 
-            {% if rep.status == 'Pending' %}
+            {% if rep.status == 'Pending' and CURRENT_USER and CURRENT_USER.role == 'admin' %}
               <div class="flex-wrap mt-1">
                 {% if rep.issue_type == 'Tree Fallen / No More' or rep.health_status != LOST_STATUS %}
                   <button type="button" class="btn btn-dark btn-sm" data-toggle-confirm="confirmLostPanel-{{ rep.id }}">
@@ -52,10 +52,12 @@
                   </button>
                 {% endif %}
                 <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="resolve">
                   <button type="submit" class="btn btn-emerald btn-sm">Mark Resolved</button>
                 </form>
                 <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="dismiss">
                   <button type="submit" class="btn btn-outline btn-sm">Dismiss</button>
                 </form>
@@ -64,6 +66,7 @@
               {% if rep.health_status != LOST_STATUS %}
               <form method="post" action="{{ url_for('resolve_report', report_id=rep.id) }}"
                     class="inline-resolve-form hidden" id="confirmLostPanel-{{ rep.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="confirm_lost">
                 <strong class="text-small">Confirm &ldquo;No More&rdquo; &amp; Auto-Create High-Priority Replanting Zone</strong>
                 <div class="form-grid">
@@ -169,6 +172,7 @@
     </div>
 
     <form method="post" action="{{ url_for('create_planting_zone') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="mode-switch" role="tablist" aria-label="Plantation site origin">
         <button type="button" class="mode-btn active" id="modeBarrenBtn">Barren Gap (Map Click)</button>
         <button type="button" class="mode-btn" id="modeLostBtn">Lost Tree Site</button>
@@ -238,7 +242,11 @@
       </div>
 
       <div class="mt-2">
-        <button type="submit" class="btn btn-blue" style="width:100%;">Save as Plantation Zone</button>
+        {% if CURRENT_USER and CURRENT_USER.role == 'admin' %}
+          <button type="submit" class="btn btn-blue" style="width:100%;">Save as Plantation Zone</button>
+        {% else %}
+          <a class="btn btn-outline" style="width:100%;" href="{{ url_for('login', next=url_for('planner')) }}">Sign in as Admin to Save Zone</a>
+        {% endif %}
       </div>
     </form>
   </div>
@@ -320,10 +328,13 @@
               <td>
                 <div class="flex-wrap">
                   <button type="button" class="btn btn-outline btn-sm" data-locate-lat="{{ z.latitude }}" data-locate-lng="{{ z.longitude }}">Map</button>
+                  {% if CURRENT_USER and CURRENT_USER.role == 'admin' %}
                   <form method="post" action="{{ url_for('delete_planting_zone', zone_id=z.id) }}"
                         onsubmit="return confirm('Remove plantation zone {{ z.zone_name }}?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-ghost-danger btn-sm">Remove</button>
                   </form>
+                  {% endif %}
                 </div>
               </td>
             </tr>
