@@ -1139,7 +1139,9 @@ def handle_413(_err: Any) -> tuple[str, int]:
 
 
 @app.errorhandler(500)
-def handle_500(_err: Any) -> tuple[str, int]:
+def handle_500(_err: Any) -> tuple[Any, int]:
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Unexpected server error while processing your request. Please try again."}), 500
     return render_template("error.html", code=500, title="Unexpected Server Error", message="Something went wrong while processing your request. Please try again."), 500
 
 
@@ -1517,84 +1519,86 @@ def api_ai_agent_save() -> Response:
     photo_file = request.files.get("photo")
     photo_type = (request.form.get("photo_type") or "full_tree").strip()
 
-    with get_db() as conn:
-        tree_code = generate_next_tree_code(conn)
-        photo_path = ""
-        if photo_file and photo_file.filename:
-            try:
+    try:
+        with get_db() as conn:
+            tree_code = generate_next_tree_code(conn)
+            photo_path = ""
+            if photo_file and photo_file.filename:
                 photo_path = save_original_photo(photo_file, UPLOAD_FOLDER, tree_code=tree_code)
-            except Exception as exc:
-                return jsonify({"error": str(exc)}), 400
 
-        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-        today_str = profile.get("identification_date") or date.today().isoformat()
-        conf_val = profile.get("confidence_pct")
-        ai_flag = 1 if conf_val is not None else 0
-        wood_density = profile.get("wood_density")
-        sources_json = json.dumps(profile.get("references") or [], ensure_ascii=False)
-        gbif_key = str(profile.get("gbif_usage_key") or "")
-        gbif_url = (profile.get("links") or {}).get("gbif") or ""
+            now_ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+            today_str = profile.get("identification_date") or date.today().isoformat()
+            conf_val = profile.get("confidence_pct")
+            ai_flag = 1 if conf_val is not None else 0
+            wood_density = profile.get("wood_density")
+            sources_json = json.dumps(profile.get("references") or [], ensure_ascii=False)
+            gbif_key = str(profile.get("gbif_usage_key") or "")
+            gbif_url = (profile.get("links") or {}).get("gbif") or ""
 
-        cur = conn.execute(
-            """
-            INSERT INTO trees (
-                tree_code, common_name, scientific_name, kannada_name,
-                species_category, family_name, genus, species_epithet,
-                girth_cm, height_m, health_status,
-                latitude, longitude, zone_name, micro_environment,
-                characteristics, leaf_characteristics, bark_characteristics,
-                flowering_info, fruit_info, average_height_info, growth_characteristics,
-                ecological_uses, medicinal_uses, parts_used, environmental_benefits,
-                soil_conservation, growing_conditions, climate_suitability,
-                geographical_distribution, visual_explanation, botanical_sources_json,
-                identification_date, field_data_status, gps_verified, measurements_verified,
-                wood_density, last_inspection_date, photo_path, qr_path, record_source,
-                ai_identified, ai_confidence, ai_provider, botanical_source_url,
-                gbif_usage_key, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                tree_code, common_name, scientific_name, kannada_name,
-                species_category, family_name, genus, species_epithet,
-                girth_cm, height_m, health_status,
-                latitude if has_gps else None, longitude if has_gps else None,
-                zone_name or "Pending Zone", micro_env,
-                _clean(physical.get("description")), _clean(physical.get("leaf_characteristics")),
-                _clean(physical.get("bark_characteristics")), _clean(physical.get("flowering_info")),
-                _clean(physical.get("fruit_info")), _clean(physical.get("average_height_info")),
-                _clean(physical.get("growth_characteristics")),
-                _clean(ecological.get("importance")), _clean(medicinal.get("uses")),
-                _clean(medicinal.get("parts_used")), _clean(ecological.get("environmental_benefits")),
-                _clean(ecological.get("soil_conservation")), _clean(growing.get("conditions")),
-                _clean(growing.get("climate_suitability")), _clean(growing.get("geographical_distribution")),
-                _clean(profile.get("visual_explanation")), sources_json,
-                today_str, field_data_status, 1 if has_gps else 0, 1 if has_measurements else 0,
-                wood_density, today_str if has_measurements else "", photo_path,
-                ai_flag, conf_val, str(profile.get("provider") or ""), gbif_url,
-                gbif_key, user["username"], now_ts, now_ts,
-            ),
-        )
-        tree_id = int(cur.lastrowid)
-        qr_path = generate_tree_qr(tree_id, tree_code, base_url=request.host_url.rstrip("/"))
-        conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (qr_path, tree_id))
-        cur_insp = conn.execute(
-            """
-            INSERT INTO inspections (tree_id, inspection_date, health_status, girth_cm, notes, photo_path, inspector_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                tree_id, today_str, health_status, girth_cm,
-                f"Auto-created by AI Identification Agent ({profile.get('provider') or 'Botanical Lookup'}). Field status: {field_data_status}.",
-                photo_path, user["username"],
-            ),
-        )
-        if photo_path:
-            _record_tree_photo(
-                conn, tree_id, photo_path, photo_type=photo_type,
-                caption=f"Original AI-identification photo ({today_str})",
-                uploaded_by=user["username"],
-                inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
+            cur = conn.execute(
+                """
+                INSERT INTO trees (
+                    tree_code, common_name, scientific_name, kannada_name,
+                    species_category, family_name, genus, species_epithet,
+                    girth_cm, height_m, health_status,
+                    latitude, longitude, zone_name, micro_environment,
+                    characteristics, leaf_characteristics, bark_characteristics,
+                    flowering_info, fruit_info, average_height_info, growth_characteristics,
+                    ecological_uses, medicinal_uses, parts_used, environmental_benefits,
+                    soil_conservation, growing_conditions, climate_suitability,
+                    geographical_distribution, visual_explanation, botanical_sources_json,
+                    identification_date, field_data_status, gps_verified, measurements_verified,
+                    wood_density, last_inspection_date, photo_path, qr_path, record_source,
+                    ai_identified, ai_confidence, ai_provider, botanical_source_url,
+                    gbif_usage_key, created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tree_code, common_name, scientific_name, kannada_name,
+                    species_category, family_name, genus, species_epithet,
+                    girth_cm, height_m, health_status,
+                    latitude if has_gps else None, longitude if has_gps else None,
+                    zone_name or "Pending Zone", micro_env,
+                    _clean(physical.get("description")), _clean(physical.get("leaf_characteristics")),
+                    _clean(physical.get("bark_characteristics")), _clean(physical.get("flowering_info")),
+                    _clean(physical.get("fruit_info")), _clean(physical.get("average_height_info")),
+                    _clean(physical.get("growth_characteristics")),
+                    _clean(ecological.get("importance")), _clean(medicinal.get("uses")),
+                    _clean(medicinal.get("parts_used")), _clean(ecological.get("environmental_benefits")),
+                    _clean(ecological.get("soil_conservation")), _clean(growing.get("conditions")),
+                    _clean(growing.get("climate_suitability")), _clean(growing.get("geographical_distribution")),
+                    _clean(profile.get("visual_explanation")), sources_json,
+                    today_str, field_data_status, 1 if has_gps else 0, 1 if has_measurements else 0,
+                    wood_density, today_str if has_measurements else "", photo_path,
+                    ai_flag, conf_val, str(profile.get("provider") or ""), gbif_url,
+                    gbif_key, user["username"], now_ts, now_ts,
+                ),
             )
+            tree_id = int(cur.lastrowid)
+            qr_path = generate_tree_qr(tree_id, tree_code, base_url=request.host_url.rstrip("/"))
+            conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (qr_path, tree_id))
+            cur_insp = conn.execute(
+                """
+                INSERT INTO inspections (tree_id, inspection_date, health_status, girth_cm, notes, photo_path, inspector_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tree_id, today_str, health_status, girth_cm,
+                    f"Auto-created by AI Identification Agent ({profile.get('provider') or 'Botanical Lookup'}). Field status: {field_data_status}.",
+                    photo_path, user["username"],
+                ),
+            )
+            if photo_path:
+                _record_tree_photo(
+                    conn, tree_id, photo_path, photo_type=photo_type,
+                    caption=f"Original AI-identification photo ({today_str})",
+                    uploaded_by=user["username"],
+                    inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
+                )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Database save failed: {exc}"}), 500
 
     return jsonify({
         "ok": True,

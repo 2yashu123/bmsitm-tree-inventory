@@ -474,6 +474,53 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     conn.execute(stmt)
                 except Exception:
                     pass
+        else:
+            # Losslessly rebuild legacy SQLite `trees` table if latitude/longitude are still NOT NULL
+            # so AI-identified trees can be saved honestly with NULL GPS until surveyed on site.
+            t_info = conn.execute("PRAGMA table_info(trees)").fetchall()
+            needs_nullable_rebuild = any(
+                row["name"] in ("latitude", "longitude") and int(row["notnull"] or 0) == 1
+                for row in t_info
+            )
+            if needs_nullable_rebuild:
+                col_defs = []
+                col_names = []
+                for row in t_info:
+                    cname = row["name"]
+                    ctype = row["type"] or "TEXT"
+                    pk = int(row["pk"] or 0)
+                    notnull = int(row["notnull"] or 0)
+                    dflt = row["dflt_value"]
+                    col_names.append(f'"{cname}"')
+                    if pk == 1:
+                        col_defs.append(f'"{cname}" INTEGER PRIMARY KEY AUTOINCREMENT')
+                    elif cname == "tree_code":
+                        col_defs.append(f'"{cname}" {ctype} UNIQUE NOT NULL')
+                    elif cname in ("latitude", "longitude"):
+                        col_defs.append(f'"{cname}" {ctype}')
+                    else:
+                        nn_sql = " NOT NULL" if notnull == 1 else ""
+                        df_sql = f" DEFAULT {dflt}" if dflt is not None else ""
+                        col_defs.append(f'"{cname}" {ctype}{nn_sql}{df_sql}')
+                joined_defs = ", ".join(col_defs)
+                joined_cols = ", ".join(col_names)
+                raw_sqlite = conn._conn
+                raw_sqlite.commit()
+                raw_sqlite.execute("PRAGMA foreign_keys = OFF;")
+                try:
+                    raw_sqlite.execute("DROP TABLE IF EXISTS trees_migrated")
+                    raw_sqlite.execute(f"CREATE TABLE trees_migrated ({joined_defs})")
+                    raw_sqlite.execute(
+                        f"INSERT INTO trees_migrated ({joined_cols}) SELECT {joined_cols} FROM trees"
+                    )
+                    raw_sqlite.execute("DROP TABLE trees")
+                    raw_sqlite.execute("ALTER TABLE trees_migrated RENAME TO trees")
+                    raw_sqlite.commit()
+                except Exception:
+                    raw_sqlite.rollback()
+                    raise
+                finally:
+                    raw_sqlite.execute("PRAGMA foreign_keys = ON;")
 
         conn.executescript(
             """

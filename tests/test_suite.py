@@ -135,6 +135,15 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(self.mod.normalize_health_status(rows[1]["health_status"]), "Lost / Removed")
         photos = c2.execute("SELECT COUNT(*) FROM tree_photos").fetchone()[0]
         self.assertEqual(photos, 1)
+        # Verify nullable GPS columns now accept NULL after legacy NOT NULL migration!
+        c2.execute(
+            "INSERT INTO trees (tree_code, common_name, scientific_name, species_category, girth_cm, height_m, health_status, latitude, longitude, zone_name, micro_environment, created_at) "
+            "VALUES ('BMS-T777', 'Neem', 'Azadirachta indica', 'Native', 0, 0, 'Healthy', NULL, NULL, 'Pending Zone', 'Open Sunny Lawn', '2026-12-28 14:00')"
+        )
+        c2.commit()
+        null_row = c2.execute("SELECT latitude, longitude FROM trees WHERE tree_code = 'BMS-T777'").fetchone()
+        self.assertIsNone(null_row["latitude"])
+        self.assertIsNone(null_row["longitude"])
         c2.close()
 
     def test_02_ecology_calculations_and_recovery(self) -> None:

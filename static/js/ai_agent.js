@@ -618,7 +618,13 @@
           headers: csrfToken ? { "X-CSRFToken": csrfToken } : {},
           body: fd,
         })
-          .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+          .then(function (r) {
+            return r.text().then(function (txt) {
+              var parsed = {};
+              try { parsed = JSON.parse(txt); } catch (_e) { parsed = { error: "Server returned HTTP " + r.status + " (non-JSON response)." }; }
+              return { status: r.status, data: parsed };
+            });
+          })
           .then(function (res) {
             if (res.status === 401 && res.data.auth_required) {
               stashForLogin().then(function () { window.location.href = res.data.login_url; });
