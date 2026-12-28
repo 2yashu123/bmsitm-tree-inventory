@@ -229,6 +229,18 @@ TREE_MIGRATION_COLUMNS: list[tuple[str, str]] = [
     ("ai_provider", "TEXT DEFAULT ''"),
     ("botanical_source_url", "TEXT DEFAULT ''"),
     ("gbif_usage_key", "TEXT DEFAULT ''"),
+    ("location_description", "TEXT DEFAULT ''"),
+    ("dbh_cm", "REAL"),
+    ("soil_requirements", "TEXT DEFAULT ''"),
+    ("sunlight_requirements", "TEXT DEFAULT ''"),
+    ("water_requirements", "TEXT DEFAULT ''"),
+    ("climate_requirements", "TEXT DEFAULT ''"),
+    ("gps_accuracy_m", "REAL"),
+    ("gps_source", "TEXT DEFAULT ''"),
+    ("is_verified", "INTEGER DEFAULT 1"),
+    ("confirmed_by", "TEXT DEFAULT ''"),
+    ("confirmed_at", "TEXT DEFAULT ''"),
+    ("remarks", "TEXT DEFAULT ''"),
     ("updated_at", "TEXT DEFAULT ''"),
     ("created_by", "TEXT DEFAULT ''"),
 ]
@@ -259,6 +271,9 @@ ZONE_MIGRATION_COLUMNS: list[tuple[str, str]] = [
     ("root_clearance", "TEXT DEFAULT ''"),
     ("avg_temp_c", "REAL"),
     ("rainfall_mm", "REAL"),
+    ("previous_tree_id", "INTEGER"),
+    ("suitability_score", "REAL"),
+    ("recommendation_explanation", "TEXT DEFAULT ''"),
     ("created_at", "TEXT DEFAULT ''"),
     ("updated_at", "TEXT DEFAULT ''"),
 ]
@@ -375,6 +390,34 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     role TEXT NOT NULL DEFAULT 'surveyor',
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS gps_locations (
+                    id SERIAL PRIMARY KEY,
+                    tree_id INTEGER NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
+                    latitude DOUBLE PRECISION NOT NULL,
+                    longitude DOUBLE PRECISION NOT NULL,
+                    campus_zone TEXT DEFAULT '',
+                    location_description TEXT DEFAULT '',
+                    gps_accuracy_m DOUBLE PRECISION,
+                    capture_date TEXT NOT NULL,
+                    location_source TEXT NOT NULL DEFAULT 'Manual'
+                );
+
+                CREATE TABLE IF NOT EXISTS environmental_records (
+                    id SERIAL PRIMARY KEY,
+                    tree_id INTEGER NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
+                    dbh_cm DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    agb_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    bgb_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    biomass_estimate_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    carbon_stock_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    co2_equivalent_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    annual_co2_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    annual_o2_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    estimation_method TEXT NOT NULL,
+                    is_estimated INTEGER NOT NULL DEFAULT 1,
+                    calculation_date TEXT NOT NULL
+                );
                 """
             )
         else:
@@ -458,6 +501,36 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     role TEXT NOT NULL DEFAULT 'surveyor',
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS gps_locations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tree_id INTEGER NOT NULL,
+                    latitude REAL NOT NULL,
+                    longitude REAL NOT NULL,
+                    campus_zone TEXT DEFAULT '',
+                    location_description TEXT DEFAULT '',
+                    gps_accuracy_m REAL,
+                    capture_date TEXT NOT NULL,
+                    location_source TEXT NOT NULL DEFAULT 'Manual',
+                    FOREIGN KEY (tree_id) REFERENCES trees(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS environmental_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tree_id INTEGER NOT NULL,
+                    dbh_cm REAL NOT NULL DEFAULT 0,
+                    agb_kg REAL NOT NULL DEFAULT 0,
+                    bgb_kg REAL NOT NULL DEFAULT 0,
+                    biomass_estimate_kg REAL NOT NULL DEFAULT 0,
+                    carbon_stock_kg REAL NOT NULL DEFAULT 0,
+                    co2_equivalent_kg REAL NOT NULL DEFAULT 0,
+                    annual_co2_kg REAL NOT NULL DEFAULT 0,
+                    annual_o2_kg REAL NOT NULL DEFAULT 0,
+                    estimation_method TEXT NOT NULL,
+                    is_estimated INTEGER NOT NULL DEFAULT 1,
+                    calculation_date TEXT NOT NULL,
+                    FOREIGN KEY (tree_id) REFERENCES trees(id) ON DELETE CASCADE
+                );
                 """
             )
 
@@ -524,11 +597,17 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
 
         conn.executescript(
             """
+            CREATE INDEX IF NOT EXISTS idx_trees_code ON trees(tree_code);
+            CREATE INDEX IF NOT EXISTS idx_trees_common ON trees(common_name);
+            CREATE INDEX IF NOT EXISTS idx_trees_scientific ON trees(scientific_name);
+            CREATE INDEX IF NOT EXISTS idx_trees_kannada ON trees(kannada_name);
             CREATE INDEX IF NOT EXISTS idx_trees_status ON trees(health_status);
             CREATE INDEX IF NOT EXISTS idx_trees_zone ON trees(zone_name);
             CREATE INDEX IF NOT EXISTS idx_trees_source ON trees(record_source);
             CREATE INDEX IF NOT EXISTS idx_inspections_tree ON inspections(tree_id, inspection_date);
             CREATE INDEX IF NOT EXISTS idx_photos_tree ON tree_photos(tree_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_gps_tree_date ON gps_locations(tree_id, capture_date);
+            CREATE INDEX IF NOT EXISTS idx_env_tree_date ON environmental_records(tree_id, calculation_date);
             CREATE INDEX IF NOT EXISTS idx_reports_status ON citizen_reports(status);
             CREATE INDEX IF NOT EXISTS idx_zones_prev_code ON planting_zones(previous_tree_code);
             CREATE INDEX IF NOT EXISTS idx_zones_status ON planting_zones(plantation_status);
@@ -579,10 +658,163 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     (tid, row["photo_path"], row["created_by"] or "", row["created_at"] or time.strftime("%Y-%m-%d %H:%M")),
                 )
 
+        # Backfill gps_locations once for existing trees with verified non-null GPS coordinates.
+        gps_trees = conn.execute(
+            """
+            SELECT id, latitude, longitude, zone_name, location_description, gps_accuracy_m, gps_source, created_at
+            FROM trees
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (gps_verified IS NULL OR gps_verified != 0)
+            """
+        ).fetchall()
+        for row in gps_trees:
+            tid = int(row["id"])
+            existing_gps = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM gps_locations WHERE tree_id = ?", (tid,)
+            ).fetchone()
+            if existing_gps and int(existing_gps["cnt"]) == 0:
+                src = row["gps_source"] or "Manual"
+                conn.execute(
+                    """
+                    INSERT INTO gps_locations (
+                        tree_id, latitude, longitude, campus_zone, location_description,
+                        gps_accuracy_m, capture_date, location_source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        tid, float(row["latitude"]), float(row["longitude"]),
+                        row["zone_name"] or "", row["location_description"] or "",
+                        row["gps_accuracy_m"], row["created_at"] or time.strftime("%Y-%m-%d %H:%M"),
+                        src if src in ("GPS", "Manual") else "Manual",
+                    ),
+                )
+
+        # Backfill dbh_cm and environmental_records once for existing measured trees.
+        from services.ecology import calculate_ecosystem_metrics
+        meas_trees = conn.execute(
+            """
+            SELECT id, girth_cm, height_m, wood_density, health_status, created_at
+            FROM trees WHERE girth_cm > 0 AND height_m > 0
+            """
+        ).fetchall()
+        for row in meas_trees:
+            tid = int(row["id"])
+            g_val = float(row["girth_cm"])
+            h_val = float(row["height_m"])
+            w_val = float(row["wood_density"]) if row["wood_density"] is not None else None
+            metrics = calculate_ecosystem_metrics(g_val, h_val, wood_density=w_val, health_status=row["health_status"] or "Healthy")
+            conn.execute("UPDATE trees SET dbh_cm = ? WHERE id = ? AND (dbh_cm IS NULL OR dbh_cm = 0)", (metrics["dbh_cm"], tid))
+            existing_env = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM environmental_records WHERE tree_id = ?", (tid,)
+            ).fetchone()
+            if existing_env and int(existing_env["cnt"]) == 0:
+                conn.execute(
+                    """
+                    INSERT INTO environmental_records (
+                        tree_id, dbh_cm, agb_kg, bgb_kg, biomass_estimate_kg,
+                        carbon_stock_kg, co2_equivalent_kg, annual_co2_kg, annual_o2_kg,
+                        estimation_method, is_estimated, calculation_date
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    """,
+                    (
+                        tid, metrics["dbh_cm"], metrics["agb_kg"], metrics["bgb_kg"],
+                        metrics["total_biomass_kg"], metrics["carbon_stored_kg"],
+                        metrics["co2_stored_kg"], metrics["annual_co2_kg"], metrics["annual_o2_kg"],
+                        "Chave et al. (2014) + IPCC (2006) + Nowak et al. (2007) [ESTIMATED]",
+                        row["created_at"] or time.strftime("%Y-%m-%d %H:%M"),
+                    ),
+                )
+
+
+def create_auto_sqlite_backup(
+    db_path: str,
+    database_url: str | None = None,
+    min_interval_sec: int = 3600,
+    keep_latest: int = 5,
+    force: bool = False,
+) -> str | None:
+    """Create a crash-safe rolling SQLite online backup when inventory data exists."""
+    if is_postgres_url(database_url) or not os.path.isfile(db_path):
+        return None
+    try:
+        src_check = sqlite3.connect(db_path, timeout=10)
+        try:
+            cnt = src_check.execute("SELECT COUNT(*) FROM trees").fetchone()[0]
+        finally:
+            src_check.close()
+        if int(cnt) == 0 and not force:
+            return None
+
+        backup_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        existing = sorted(
+            f for f in os.listdir(backup_dir)
+            if f.startswith("trees_auto_") and f.endswith(".db")
+        )
+        if existing and not force:
+            newest_path = os.path.join(backup_dir, existing[-1])
+            if (time.time() - os.path.getmtime(newest_path)) < min_interval_sec:
+                return newest_path
+
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        dest_path = os.path.join(backup_dir, f"trees_auto_{stamp}.db")
+        src_conn = sqlite3.connect(db_path, timeout=20)
+        dst_conn = sqlite3.connect(dest_path, timeout=20)
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+
+        updated = sorted(
+            f for f in os.listdir(backup_dir)
+            if f.startswith("trees_auto_") and f.endswith(".db")
+        )
+        for old_name in updated[:-keep_latest]:
+            try:
+                os.remove(os.path.join(backup_dir, old_name))
+            except OSError:
+                pass
+        return dest_path
+    except Exception as exc:
+        logger.warning("Auto SQLite backup skipped: %s", exc)
+        return None
+
+
+def list_auto_backups(db_path: str, database_url: str | None = None) -> list[dict[str, Any]]:
+    """Return metadata for rolling local SQLite auto-backups."""
+    if is_postgres_url(database_url):
+        return []
+    backup_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), "backups")
+    if not os.path.isdir(backup_dir):
+        return []
+    items: list[dict[str, Any]] = []
+    for name in sorted(os.listdir(backup_dir), reverse=True):
+        if name.startswith("trees_auto_") and name.endswith(".db"):
+            full = os.path.join(backup_dir, name)
+            try:
+                st = os.stat(full)
+                items.append({
+                    "filename": name,
+                    "size_kb": round(st.st_size / 1024.0, 1),
+                    "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+                })
+            except OSError:
+                continue
+    return items
+
 
 def inspect_table_counts(db_path: str, database_url: str | None = None) -> dict[str, int]:
     """Return live row counts per table for the Transparency dashboard."""
-    tables = ["trees", "inspections", "tree_photos", "citizen_reports", "planting_zones", "users"]
+    tables = [
+        "trees",
+        "inspections",
+        "tree_photos",
+        "gps_locations",
+        "environmental_records",
+        "citizen_reports",
+        "planting_zones",
+        "users",
+    ]
     counts: dict[str, int] = {}
     with open_connection(db_path, database_url) as conn:
         for tbl in tables:
@@ -595,12 +827,14 @@ def export_backup_payload(db_path: str, database_url: str | None = None) -> dict
     """Create a portable JSON snapshot of all inventory tables (excluding user secrets)."""
     with open_connection(db_path, database_url) as conn:
         return {
-            "schema_version": "3.0",
+            "schema_version": "4.0",
             "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "tables": {
                 "trees": [dict(r) for r in conn.execute("SELECT * FROM trees ORDER BY id ASC").fetchall()],
                 "inspections": [dict(r) for r in conn.execute("SELECT * FROM inspections ORDER BY id ASC").fetchall()],
                 "tree_photos": [dict(r) for r in conn.execute("SELECT * FROM tree_photos ORDER BY id ASC").fetchall()],
+                "gps_locations": [dict(r) for r in conn.execute("SELECT * FROM gps_locations ORDER BY id ASC").fetchall()],
+                "environmental_records": [dict(r) for r in conn.execute("SELECT * FROM environmental_records ORDER BY id ASC").fetchall()],
                 "citizen_reports": [dict(r) for r in conn.execute("SELECT * FROM citizen_reports ORDER BY id ASC").fetchall()],
                 "planting_zones": [dict(r) for r in conn.execute("SELECT * FROM planting_zones ORDER BY id ASC").fetchall()],
             },

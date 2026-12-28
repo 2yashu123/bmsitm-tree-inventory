@@ -125,12 +125,12 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="height_m">Tree Height (m) <span class="req">*</span></label>
-            <input type="number" step="0.1" min="0.5" id="height_m" name="height_m" class="form-control" required placeholder="e.g., 10.5" value="{{ form_data.get('height_m', '') }}">
+            <label class="form-label" for="height_m">Tree Height (m, optional if pending)</label>
+            <input type="number" step="0.1" min="0.5" id="height_m" name="height_m" class="form-control" placeholder="e.g., 10.5 (blank = pending)" value="{{ form_data.get('height_m', '') }}">
           </div>
           <div class="form-group">
-            <label class="form-label" for="girth_cm">Trunk Girth at Breast Height (cm) <span class="req">*</span></label>
-            <input type="number" step="0.1" min="1" id="girth_cm" name="girth_cm" class="form-control" required placeholder="e.g., 120" value="{{ form_data.get('girth_cm', '') }}">
+            <label class="form-label" for="girth_cm">Trunk Girth at Breast Height (cm, optional if pending)</label>
+            <input type="number" step="0.1" min="1" id="girth_cm" name="girth_cm" class="form-control" placeholder="e.g., 120 (blank = pending)" value="{{ form_data.get('girth_cm', '') }}">
           </div>
 
           <div class="form-group">
@@ -194,11 +194,16 @@
         <p class="card-subtitle mb-2">Grant GPS permission or click the exact tree spot on the BMSIT&amp;M campus map (never randomly generated).</p>
         <div class="gps-row">
           <button type="button" class="btn btn-emerald" id="gpsCaptureBtn">&#128205; Capture GPS Location</button>
-          <span class="text-small text-muted" id="gpsStatus">Waiting for GPS capture or map click</span>
+          <a class="btn btn-outline btn-sm hidden" id="manualOsmPreview" href="#" target="_blank" rel="noopener">OpenStreetMap &nearr;</a>
+          <span class="text-small text-muted" id="gpsStatus">Waiting for GPS capture, map click, or manual entry (leave blank if pending)</span>
         </div>
+        <input type="hidden" id="gps_source" name="gps_source" value="{{ form_data.get('gps_source', '') }}">
+        <input type="hidden" id="gps_accuracy_m" name="gps_accuracy_m" value="{{ form_data.get('gps_accuracy_m', '') }}">
         <div class="form-grid mb-2">
-          <div class="form-group"><label class="form-label" for="latitude">Latitude</label><input type="number" step="0.000001" id="latitude" name="latitude" class="form-control" required value="{{ form_data.get('latitude', MAP_CENTER_LAT) }}"></div>
-          <div class="form-group"><label class="form-label" for="longitude">Longitude</label><input type="number" step="0.000001" id="longitude" name="longitude" class="form-control" required value="{{ form_data.get('longitude', MAP_CENTER_LNG) }}"></div>
+          <div class="form-group"><label class="form-label" for="latitude">Latitude (optional if pending)</label><input type="number" step="0.000001" id="latitude" name="latitude" class="form-control" placeholder="Leave blank = Pending" value="{{ form_data.get('latitude', '') }}"></div>
+          <div class="form-group"><label class="form-label" for="longitude">Longitude (optional if pending)</label><input type="number" step="0.000001" id="longitude" name="longitude" class="form-control" placeholder="Leave blank = Pending" value="{{ form_data.get('longitude', '') }}"></div>
+          <div class="form-group full"><label class="form-label" for="location_description">Location Description (optional)</label><input type="text" id="location_description" name="location_description" class="form-control" placeholder="e.g., Near north walkway beside canteen" value="{{ form_data.get('location_description', '') }}"></div>
+          <div class="form-group full"><label class="form-label" for="remarks">Survey Remarks (optional)</label><textarea id="remarks" name="remarks" class="form-control" placeholder="Field notes or observations">{{ form_data.get('remarks', '') }}</textarea></div>
         </div>
         <div id="pickerMap" class="leaflet-map-picker mb-2"></div>
 

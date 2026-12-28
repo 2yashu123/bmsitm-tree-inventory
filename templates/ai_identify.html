@@ -191,10 +191,11 @@
 
     <div id="profileTabContent"></div>
 
-    <!-- Optional Campus GPS & Field Measurements (NEVER invented!) -->
-    <details class="studio-details" style="margin-top:1.35rem;padding-top:1rem;border-top:1px solid rgba(52,211,153,0.2);">
-      <summary>Add Campus GPS &amp; Field Measurements Now (Optional — blank values are marked &ldquo;Pending Field Survey&rdquo;)</summary>
-      <div class="studio-kv-grid" style="margin-top:0.75rem;">
+    <!-- Campus GPS & Field Measurements (Open by default — NEVER invented!) -->
+    <section style="margin-top:1.35rem;padding-top:1rem;border-top:1px solid rgba(52,211,153,0.22);">
+      <h3 style="margin:0 0 0.25rem;color:#ecfdf5;font-size:1.04rem;">3. Campus Location &amp; Missing Field Details</h3>
+      <p style="margin:0 0 0.7rem;color:#a7f3d0;font-size:0.82rem;">Capture real browser GPS or enter manually. Leave blank if unavailable — blank values stay honestly marked <strong>&ldquo;Pending Field Survey&rdquo;</strong>.</p>
+      <div class="studio-kv-grid">
         <div>
           <label class="studio-kv-label" for="optLat">Latitude (optional)</label>
           <input type="number" step="0.000001" id="optLat" class="studio-input" placeholder="Leave blank = Pending">
@@ -203,13 +204,18 @@
           <label class="studio-kv-label" for="optLng">Longitude (optional)</label>
           <input type="number" step="0.000001" id="optLng" class="studio-input" placeholder="Leave blank = Pending">
         </div>
-        <div style="display:flex;align-items:flex-end;">
-          <button type="button" class="btn-studio-ghost" id="optGpsBtn" style="width:100%;justify-content:center;">&#128205; Capture GPS</button>
+        <div style="display:flex;align-items:flex-end;gap:0.45rem;">
+          <button type="button" class="btn-studio-ghost" id="optGpsBtn" style="flex:1;justify-content:center;">&#128205; Capture GPS</button>
+          <a class="btn-studio-ghost hidden" id="optOsmLink" href="#" target="_blank" rel="noopener" title="Preview in OpenStreetMap">OSM &nearr;</a>
         </div>
         <div>
           <label class="studio-kv-label" for="optZone">Campus Zone (optional)</label>
           <input list="zonesDatalist" id="optZone" class="studio-input" placeholder="Pending if blank">
           <datalist id="zonesDatalist">{% for z in COMMON_ZONES %}<option value="{{ z }}">{% endfor %}</datalist>
+        </div>
+        <div>
+          <label class="studio-kv-label" for="optLocDesc">Location Description (optional)</label>
+          <input type="text" id="optLocDesc" class="studio-input" placeholder="e.g., West side of Academic Block steps">
         </div>
         <div>
           <label class="studio-kv-label" for="optHeight">Height (m, optional)</label>
@@ -225,12 +231,16 @@
             {% for s in HEALTH_STATUSES %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
           </select>
         </div>
+        <div style="grid-column:1 / -1;">
+          <label class="studio-kv-label" for="optRemarks">Survey Remarks (optional)</label>
+          <input type="text" id="optRemarks" class="studio-input" placeholder="Any field observations, shade notes, or maintenance needs">
+        </div>
       </div>
-      <div id="optGpsStatus" style="font-size:0.78rem;color:#a7f3d0;margin-top:0.4rem;"></div>
-    </details>
+      <div id="optGpsStatus" style="font-size:0.78rem;color:#a7f3d0;margin-top:0.45rem;">GPS source: Not captured yet (manual entry allowed if GPS permission is denied).</div>
+    </section>
 
     <!-- Optional Manual Verification Correction (Strictly Optional) -->
-    <details class="studio-details" style="margin-top:0.75rem;">
+    <details class="studio-details" style="margin-top:0.85rem;">
       <summary>Optional Manual Verification Correction (only if you need to correct an AI field)</summary>
       <div class="studio-kv-grid" style="margin-top:0.75rem;">
         <div><label class="studio-kv-label" for="corrCommon">Override Common Name</label><input type="text" id="corrCommon" class="studio-input" placeholder="Leave blank to keep AI result"></div>
@@ -240,10 +250,16 @@
       </div>
     </details>
 
+    <!-- Explicit Species Confirmation Gate (prevents saving unconfirmed results as verified campus trees) -->
+    <label style="display:flex;align-items:flex-start;gap:0.65rem;margin-top:1.15rem;padding:0.75rem 0.9rem;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(52,211,153,0.38);cursor:pointer;color:#ecfdf5;font-size:0.88rem;">
+      <input type="checkbox" id="speciesConfirmedCheck" style="margin-top:0.2rem;transform:scale(1.15);">
+      <span><strong>Confirm Species Identification:</strong> I have reviewed the identified species and botanical profile above and confirm saving it as a verified BMSIT&amp;M campus tree record in SQLite.</span>
+    </label>
+
     <!-- Primary Save & Post-Save Actions -->
     <div id="saveStatusBanner" class="studio-notice hidden" style="margin-top:1rem;"></div>
-    <div style="display:flex;flex-wrap:wrap;gap:0.7rem;margin-top:1.25rem;padding-top:1rem;border-top:1px solid rgba(52,211,153,0.2);">
-      <button type="button" class="btn-studio-primary" id="saveToInventoryBtn">
+    <div style="display:flex;flex-wrap:wrap;gap:0.7rem;margin-top:1.1rem;padding-top:1rem;border-top:1px solid rgba(52,211,153,0.2);">
+      <button type="button" class="btn-studio-primary" id="saveToInventoryBtn" disabled>
         &#128190; Save to Campus Inventory
       </button>
       <a class="btn-studio-ghost" id="viewOnMapBtn" href="{{ url_for('dashboard') }}">View on Campus Map</a>

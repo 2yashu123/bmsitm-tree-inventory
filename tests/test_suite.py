@@ -135,6 +135,10 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(self.mod.normalize_health_status(rows[1]["health_status"]), "Lost / Removed")
         photos = c2.execute("SELECT COUNT(*) FROM tree_photos").fetchone()[0]
         self.assertEqual(photos, 1)
+        gps_cnt = c2.execute("SELECT COUNT(*) FROM gps_locations").fetchone()[0]
+        self.assertEqual(gps_cnt, 2)
+        env_cnt = c2.execute("SELECT COUNT(*) FROM environmental_records").fetchone()[0]
+        self.assertEqual(env_cnt, 2)
         # Verify nullable GPS columns now accept NULL after legacy NOT NULL migration!
         c2.execute(
             "INSERT INTO trees (tree_code, common_name, scientific_name, species_category, girth_cm, height_m, health_status, latitude, longitude, zone_name, micro_environment, created_at) "
@@ -651,18 +655,33 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         raw_photo = _make_jpeg_bytes((40, 145, 55), size=(320, 240))
         r_unauth = self.client.post(
             "/api/ai-agent/save",
-            data={"profile_json": json.dumps(prof), "photo": (io.BytesIO(raw_photo), "auto_neem.jpg")},
+            data={"species_confirmed": "1", "profile_json": json.dumps(prof), "photo": (io.BytesIO(raw_photo), "auto_neem.jpg")},
             headers={"X-CSRFToken": tok},
             content_type="multipart/form-data",
         )
         self.assertEqual(r_unauth.status_code, 401)
         self.assertTrue(r_unauth.get_json()["auth_required"])
 
-        # 5. Authenticated save with NO GPS / NO height / NO girth marks 'Pending Field Survey'
+        # 5a. Authenticated save WITHOUT species confirmation is refused (HTTP 400)
         tok = self._setup_admin()
+        r_unconf = self.client.post(
+            "/api/ai-agent/save",
+            data={"species_confirmed": "0", "profile_json": json.dumps(prof), "photo": (io.BytesIO(raw_photo), "auto_neem.jpg")},
+            headers={"X-CSRFToken": tok},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_unconf.status_code, 400)
+        self.assertIn("confirm", r_unconf.get_json()["error"].lower())
+
+        # 5b. Authenticated confirmed save with NO GPS / NO height / NO girth marks 'Pending Field Survey'
         r_save = self.client.post(
             "/api/ai-agent/save",
-            data={"profile_json": json.dumps(prof), "photo": (io.BytesIO(raw_photo), "auto_neem.jpg"), "photo_type": "leaf"},
+            data={
+                "species_confirmed": "1",
+                "profile_json": json.dumps(prof),
+                "photo": (io.BytesIO(raw_photo), "auto_neem.jpg"),
+                "photo_type": "leaf",
+            },
             headers={"X-CSRFToken": tok},
             content_type="multipart/form-data",
         )
@@ -672,10 +691,11 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(saved["tree_code"], "BMS-T001")
         self.assertEqual(saved["field_data_status"], "Pending Field Survey")
 
-        # Confirm NO fake marker plotted on campus map & clean rendering everywhere
+        # Confirm NO fake marker plotted on campus map & pending inspection counter visible
         dash_html = self.client.get("/").get_data(as_text=True)
         self.assertIn("1 pending GPS", dash_html)
         self.assertIn("GPS Pending", dash_html)
+        self.assertIn("1 pending inspection", dash_html)
         prof_html = self.client.get(saved["profile_url"]).get_data(as_text=True)
         self.assertIn("Pending GPS Survey", prof_html)
         self.assertIn("Pending field measurement", prof_html)
@@ -685,6 +705,7 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(self.client.get("/reports/export/inventory.pdf").status_code, 200)
 
         # 6. Adding real GPS & measurements later updates field_data_status to 'Complete'
+        #    and writes normalized rows into gps_locations + environmental_records
         r_upd = self.client.post(
             f"/tree/{saved['tree_id']}/edit",
             data={
@@ -696,6 +717,10 @@ class TestBMSITMTreeSystem(unittest.TestCase):
                 "height_m": "10.5",
                 "latitude": "13.133250",
                 "longitude": "77.568620",
+                "gps_source": "GPS",
+                "gps_accuracy_m": "5.4",
+                "location_description": "Near Academic Block east steps",
+                "remarks": "Verified on site.",
                 "zone_name": "Academic Block Lawn",
                 "micro_environment": "Open Sunny Lawn",
                 "species_category": "Native",
@@ -704,8 +729,37 @@ class TestBMSITMTreeSystem(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(r_upd.status_code, 200)
-        self.assertIn("Complete", r_upd.get_data(as_text=True))
-        self.assertIn("13.13325", r_upd.get_data(as_text=True))
+        upd_html = r_upd.get_data(as_text=True)
+        self.assertIn("Complete", upd_html)
+        self.assertIn("13.13325", upd_html)
+        self.assertIn("openstreetmap.org/?mlat=", upd_html)
+        self.assertIn("Near Academic Block east steps", upd_html)
+
+        with self.mod.get_db() as conn:
+            gps_row = conn.execute("SELECT * FROM gps_locations WHERE tree_id = ?", (saved["tree_id"],)).fetchone()
+            self.assertIsNotNone(gps_row)
+            self.assertEqual(gps_row["location_source"], "GPS")
+            self.assertAlmostEqual(float(gps_row["gps_accuracy_m"]), 5.4, places=1)
+            env_row = conn.execute("SELECT * FROM environmental_records WHERE tree_id = ?", (saved["tree_id"],)).fetchone()
+            self.assertIsNotNone(env_row)
+            self.assertEqual(int(env_row["is_estimated"]), 1)
+            self.assertGreater(float(env_row["co2_equivalent_kg"]), 0.0)
+
+        # Verify rolling automatic SQLite backup was created inside temp DATA_DIR/backups
+        backups_dir = Path(self._tmp.name) / "backups"
+        self.assertTrue(backups_dir.is_dir())
+        self.assertGreaterEqual(len(list(backups_dir.glob("trees_auto_*.db"))), 1)
+
+        # Verify planting_zones records suitability_score and previous_tree_id when marking lost
+        with self.mod.get_db() as conn:
+            loss_res = self.mod.mark_tree_as_lost(
+                conn, tree_id=saved["tree_id"], loss_reason="Storm Damage",
+                loss_date="2026-12-28", notes="Test loss check", log_inspection=True,
+            )
+            pz = conn.execute("SELECT * FROM planting_zones WHERE id = ?", (loss_res["zone_id"],)).fetchone()
+            self.assertEqual(int(pz["previous_tree_id"]), saved["tree_id"])
+            self.assertIsNotNone(pz["suitability_score"])
+            self.assertTrue(bool(pz["recommendation_explanation"]))
 
 
 

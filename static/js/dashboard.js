@@ -81,10 +81,12 @@
         '<div class="map-detail-tile"><span>Est. Annual O₂</span><strong>' + Number(t.annual_o2_kg || 0).toFixed(1) + " kg/yr</strong></div>" +
         "</div>" +
         '<div class="text-small"><strong>Zone:</strong> ' + esc(t.zone_name) +
-        "<br><strong>GPS:</strong> " + Number(t.latitude).toFixed(5) + ", " + Number(t.longitude).toFixed(5) + "</div>" +
+        "<br><strong>GPS:</strong> " + Number(t.latitude).toFixed(5) + ", " + Number(t.longitude).toFixed(5) +
+        (t.gps_source ? " (" + esc(t.gps_source) + (t.gps_accuracy_m ? " ±" + Math.round(t.gps_accuracy_m) + "m" : "") + ")" : "") + "</div>" +
         '<div class="text-small text-muted">' + esc((t.ecological_uses || "").slice(0, 140)) + "</div>" +
         '<div class="flex-wrap mt-1">' +
         '<a class="btn btn-primary btn-sm" style="flex:1;" href="' + esc(t.profile_url) + '">Full Profile</a>' +
+        (t.osm_url ? '<a class="btn btn-outline btn-sm" style="flex:1;" target="_blank" rel="noopener" href="' + esc(t.osm_url) + '">OpenStreetMap &nearr;</a>' : "") +
         '<a class="btn btn-blue btn-sm" style="flex:1;" target="_blank" rel="noopener" href="' + esc(t.navigate_url) + '">Navigate &nearr;</a>' +
         "</div>";
     }
@@ -154,6 +156,7 @@
             "<p><strong>CO₂e Stored:</strong> " + Number(t.co2_kg).toFixed(0) + " kg &bull; <strong>Est. Annual:</strong> " + Number(t.annual_co2_kg || 0).toFixed(1) + " kg/yr</p>" +
             '<div class="flex-wrap" style="margin-top:8px;">' +
             '<a class="btn btn-primary btn-sm" style="flex:1;color:#fff;" href="' + esc(t.profile_url) + '">Profile &amp; QR</a>' +
+            (t.osm_url ? '<a class="btn btn-outline btn-sm" style="flex:1;" target="_blank" rel="noopener" href="' + esc(t.osm_url) + '">OSM &nearr;</a>' : "") +
             '<a class="btn btn-blue btn-sm" style="flex:1;color:#fff;" target="_blank" rel="noopener" href="' + esc(t.navigate_url) + '">Navigate &nearr;</a>' +
             "</div></div>";
           marker.bindPopup(popupHtml, { maxWidth: 300 });

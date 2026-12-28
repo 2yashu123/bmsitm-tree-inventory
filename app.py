@@ -74,11 +74,13 @@ from services.botanical_ai import (
     verify_species_with_gbif,
 )
 from services.db import (
+    create_auto_sqlite_backup,
     export_backup_payload,
     get_storage_backend_info,
     init_schema,
     inspect_table_counts,
     is_postgres_url,
+    list_auto_backups,
     open_connection,
     save_original_photo,
     validate_original_image,
@@ -272,6 +274,7 @@ def init_db() -> None:
     os.makedirs(QR_FOLDER, exist_ok=True)
     init_schema(DB_PATH, DATABASE_URL)
     _seed_env_admin()
+    create_auto_sqlite_backup(DB_PATH, DATABASE_URL)
 
 
 # ---------------------------------------------------------------------------
@@ -589,6 +592,84 @@ def _record_tree_photo(
     )
 
 
+def _record_gps_location(
+    conn: Any,
+    tree_id: int,
+    latitude: float | None,
+    longitude: float | None,
+    campus_zone: str = "",
+    location_description: str = "",
+    gps_accuracy_m: float | None = None,
+    location_source: str = "Manual",
+    capture_date: str | None = None,
+) -> None:
+    """Append a real verified GPS/Manual location snapshot (never inserts NULL/fabricated coords)."""
+    if latitude is None or longitude is None:
+        return
+    if not (-90.0 <= float(latitude) <= 90.0) or not (-180.0 <= float(longitude) <= 180.0):
+        return
+    clean_source = "GPS" if str(location_source or "").strip().upper() == "GPS" else "Manual"
+    conn.execute(
+        """
+        INSERT INTO gps_locations (
+            tree_id, latitude, longitude, campus_zone, location_description,
+            gps_accuracy_m, capture_date, location_source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            tree_id,
+            float(latitude),
+            float(longitude),
+            (campus_zone or "").strip(),
+            (location_description or "").strip(),
+            float(gps_accuracy_m) if gps_accuracy_m is not None else None,
+            capture_date or datetime.now().strftime("%Y-%m-%d %H:%M"),
+            clean_source,
+        ),
+    )
+
+
+def _record_environmental_snapshot(
+    conn: Any,
+    tree_id: int,
+    girth_cm: float,
+    height_m: float,
+    wood_density: float | None = None,
+    growth_rate: str = "medium",
+    health_status: str = "Healthy",
+    calculation_date: str | None = None,
+) -> None:
+    """Append an explicitly-labeled ESTIMATED carbon/biomass snapshot when real measurements exist."""
+    if girth_cm <= 0 or height_m <= 0:
+        return
+    metrics = calculate_ecosystem_metrics(
+        girth_cm, height_m, wood_density=wood_density, growth_rate=growth_rate, health_status=health_status
+    )
+    conn.execute(
+        """
+        INSERT INTO environmental_records (
+            tree_id, dbh_cm, agb_kg, bgb_kg, biomass_estimate_kg,
+            carbon_stock_kg, co2_equivalent_kg, annual_co2_kg, annual_o2_kg,
+            estimation_method, is_estimated, calculation_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        """,
+        (
+            tree_id,
+            metrics["dbh_cm"],
+            metrics["agb_kg"],
+            metrics["bgb_kg"],
+            metrics["total_biomass_kg"],
+            metrics["carbon_stored_kg"],
+            metrics["co2_stored_kg"],
+            metrics["annual_co2_kg"],
+            metrics["annual_o2_kg"],
+            "Chave et al. (2014) + IPCC (2006) + Nowak et al. (2007) [ESTIMATED]",
+            calculation_date or datetime.now().strftime("%Y-%m-%d %H:%M"),
+        ),
+    )
+    conn.execute("UPDATE trees SET dbh_cm = ? WHERE id = ?", (metrics["dbh_cm"], tree_id))
+
+
 def mark_tree_as_lost(
     conn: Any,
     tree_id: int,
@@ -664,6 +745,13 @@ def mark_tree_as_lost(
     if notes and notes.strip():
         zone_notes += f" {notes.strip()}"
 
+    top_score = float(rec["species"][0]["suitability_score"]) if rec.get("species") else None
+    rec_explanation = rec.get("rationale") or ""
+    raw_tree_lat = tree["latitude"]
+    raw_tree_lng = tree["longitude"]
+    lost_lat = safe_float(raw_tree_lat) if raw_tree_lat is not None and str(raw_tree_lat) != "" else None
+    lost_lng = safe_float(raw_tree_lng) if raw_tree_lng is not None and str(raw_tree_lng) != "" else None
+
     if existing_zone:
         zone_id = int(existing_zone["id"])
         conn.execute(
@@ -671,15 +759,17 @@ def mark_tree_as_lost(
             UPDATE planting_zones
             SET zone_name = ?, latitude = ?, longitude = ?, micro_environment = ?,
                 air_quality_context = ?, recommended_species = ?, priority = 'High',
+                previous_tree_id = ?, suitability_score = ?, recommendation_explanation = ?,
                 notes = ?, updated_at = ?
             WHERE id = ?
             """,
             (
                 tree["zone_name"] or "Campus Loss Site",
-                safe_float(tree["latitude"], MAP_CENTER_LAT),
-                safe_float(tree["longitude"], MAP_CENTER_LNG),
+                lost_lat,
+                lost_lng,
                 tree["micro_environment"], clean_air,
-                rec["recommended_species_text"], zone_notes, now_ts, zone_id,
+                rec["recommended_species_text"], tree_id, top_score, rec_explanation,
+                zone_notes, now_ts, zone_id,
             ),
         )
     else:
@@ -687,20 +777,21 @@ def mark_tree_as_lost(
             """
             INSERT INTO planting_zones (
                 zone_name, latitude, longitude, micro_environment,
-                air_quality_context, origin_type, previous_tree_code,
-                recommended_species, priority, plantation_status, notes,
+                air_quality_context, origin_type, previous_tree_code, previous_tree_id,
+                recommended_species, suitability_score, recommendation_explanation,
+                priority, plantation_status, notes,
                 sunlight, soil_type, soil_moisture, water_availability,
                 planting_space, root_clearance, avg_temp_c, rainfall_mm,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, 'Lost Tree Replacement', ?, ?, 'High', 'Proposed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, 'Lost Tree Replacement', ?, ?, ?, ?, ?, 'High', 'Proposed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 tree["zone_name"] or "Campus Loss Site",
-                safe_float(tree["latitude"], MAP_CENTER_LAT),
-                safe_float(tree["longitude"], MAP_CENTER_LNG),
-                tree["micro_environment"], clean_air, tree["tree_code"],
-                rec["recommended_species_text"], zone_notes,
+                lost_lat,
+                lost_lng,
+                tree["micro_environment"], clean_air, tree["tree_code"], tree_id,
+                rec["recommended_species_text"], top_score, rec_explanation, zone_notes,
                 rec["inputs"]["sunlight"], rec["inputs"]["soil_type"],
                 rec["inputs"]["soil_moisture"], rec["inputs"]["water_availability"],
                 rec["inputs"]["planting_space"], rec["inputs"]["root_clearance"],
@@ -817,8 +908,28 @@ def enrich_tree_row(row: Any) -> dict[str, Any]:
     data["botanical_links"] = build_botanical_links(
         data["scientific_name"], data["gbif_usage_key"] or None
     )
+    data["location_description"] = data.get("location_description") or ""
+    data["remarks"] = data.get("remarks") or ""
+    data["soil_requirements"] = data.get("soil_requirements") or ""
+    data["sunlight_requirements"] = data.get("sunlight_requirements") or ""
+    data["water_requirements"] = data.get("water_requirements") or ""
+    data["climate_requirements"] = data.get("climate_requirements") or ""
+    data["gps_source"] = data.get("gps_source") or ("Manual" if has_gps else "")
+    data["gps_accuracy_m"] = (
+        round(safe_float(data["gps_accuracy_m"]), 1)
+        if data.get("gps_accuracy_m") is not None and data.get("gps_accuracy_m") != ""
+        else None
+    )
+    data["is_verified"] = bool(1 if data.get("is_verified") is None else data.get("is_verified"))
+    data["confirmed_by"] = data.get("confirmed_by") or ""
+    data["confirmed_at"] = data.get("confirmed_at") or ""
     data["navigate_url"] = (
         f"https://www.google.com/maps/dir/?api=1&destination={data['latitude']:.6f},{data['longitude']:.6f}"
+        if has_gps
+        else ""
+    )
+    data["osm_url"] = (
+        f"https://www.openstreetmap.org/?mlat={data['latitude']:.6f}&mlon={data['longitude']:.6f}#map=19/{data['latitude']:.6f}/{data['longitude']:.6f}"
         if has_gps
         else ""
     )
@@ -984,12 +1095,30 @@ def compute_canopy_summary(
         if z.get("priority") == "High" and (z.get("plantation_status") or "Proposed") in ("Proposed", "Scheduled")
     )
 
+    today_dt = date.today()
+    pending_inspection_count = 0
+    for t in active_trees:
+        if t.get("field_data_status") == "Pending Field Survey" or not t.get("has_measurements") or not t.get("has_gps"):
+            pending_inspection_count += 1
+            continue
+        last_dt_str = (t.get("last_inspection_date") or "").strip()[:10]
+        if not last_dt_str:
+            pending_inspection_count += 1
+            continue
+        try:
+            parsed_dt = datetime.strptime(last_dt_str, "%Y-%m-%d").date()
+            if (today_dt - parsed_dt).days > 180:
+                pending_inspection_count += 1
+        except ValueError:
+            pending_inspection_count += 1
+
     return {
         "total_records": len(trees),
         "active_trees": active_total,
         "standing_trees": len(standing_trees),
         "verified_count": sum(1 for t in trees if not t["is_sample"]),
         "sample_count": sum(1 for t in trees if t["is_sample"]),
+        "pending_inspection_count": pending_inspection_count,
         "healthy_count": healthy_count,
         "healthy_pct": healthy_pct,
         "attention_count": attention_count,
@@ -1306,6 +1435,13 @@ def restore_json() -> Response:
             if dup:
                 skipped += 1
                 continue
+            raw_lat = tr.get("latitude")
+            raw_lng = tr.get("longitude")
+            has_r_gps = raw_lat is not None and raw_lng is not None and str(raw_lat) != "" and str(raw_lng) != ""
+            r_lat = safe_float(raw_lat) if has_r_gps else None
+            r_lng = safe_float(raw_lng) if has_r_gps else None
+            r_girth = safe_float(tr.get("girth_cm"))
+            r_height = safe_float(tr.get("height_m"))
             cur = conn.execute(
                 """
                 INSERT INTO trees (
@@ -1317,16 +1453,18 @@ def restore_json() -> Response:
                     environmental_benefits, growing_conditions, geographical_distribution,
                     wood_density, last_inspection_date, photo_path, qr_path, record_source,
                     ai_identified, ai_confidence, ai_provider, botanical_source_url,
-                    gbif_usage_key, created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    gbif_usage_key, gps_verified, measurements_verified, field_data_status,
+                    created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     code, tr.get("common_name") or "Unnamed Tree", tr.get("scientific_name") or "Unidentified",
                     tr.get("kannada_name") or "", normalize_category(tr.get("species_category")),
-                    tr.get("family_name") or "", safe_float(tr.get("girth_cm")), safe_float(tr.get("height_m")),
+                    tr.get("family_name") or "", r_girth, r_height,
                     normalize_health_status(tr.get("health_status")), tr.get("loss_reason"), tr.get("loss_date"),
-                    safe_float(tr.get("latitude"), MAP_CENTER_LAT), safe_float(tr.get("longitude"), MAP_CENTER_LNG),
-                    tr.get("zone_name") or COMMON_ZONES[0], tr.get("micro_environment") or MICRO_ENVIRONMENTS[1],
+                    r_lat, r_lng,
+                    tr.get("zone_name") or ("Pending Zone" if not has_r_gps else COMMON_ZONES[0]),
+                    tr.get("micro_environment") or MICRO_ENVIRONMENTS[1],
                     tr.get("characteristics") or "", tr.get("leaf_characteristics") or "", tr.get("bark_characteristics") or "",
                     tr.get("flowering_info") or "", tr.get("fruit_info") or "", tr.get("ecological_uses") or "",
                     tr.get("medicinal_uses") or "", tr.get("environmental_benefits") or "",
@@ -1334,7 +1472,11 @@ def restore_json() -> Response:
                     tr.get("wood_density"), tr.get("last_inspection_date") or "", tr.get("photo_path") or "",
                     (tr.get("record_source") or "verified").lower(), int(bool(tr.get("ai_identified"))),
                     tr.get("ai_confidence"), tr.get("ai_provider") or "", tr.get("botanical_source_url") or "",
-                    tr.get("gbif_usage_key") or "", tr.get("created_by") or "restore",
+                    tr.get("gbif_usage_key") or "",
+                    1 if has_r_gps else 0,
+                    1 if (r_girth > 0 and r_height > 0) else 0,
+                    "Complete" if (has_r_gps and r_girth > 0 and r_height > 0) else "Pending Field Survey",
+                    tr.get("created_by") or "restore",
                     tr.get("created_at") or datetime.now().strftime("%Y-%m-%d %H:%M"),
                     tr.get("updated_at") or datetime.now().strftime("%Y-%m-%d %H:%M"),
                 ),
@@ -1344,6 +1486,17 @@ def restore_json() -> Response:
             conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (qr_rel, tid))
             if tr.get("photo_path"):
                 _record_tree_photo(conn, tid, tr["photo_path"], "full_tree", "Restored from backup", "restore")
+            if has_r_gps:
+                _record_gps_location(
+                    conn, tid, r_lat, r_lng, tr.get("zone_name") or "",
+                    tr.get("location_description") or "", tr.get("gps_accuracy_m"),
+                    tr.get("gps_source") or "Manual",
+                )
+            if r_girth > 0 and r_height > 0:
+                _record_environmental_snapshot(
+                    conn, tid, r_girth, r_height, wood_density=tr.get("wood_density"),
+                    health_status=normalize_health_status(tr.get("health_status")),
+                )
             restored += 1
     flash(f"Restore complete: {restored} tree record(s) imported, {skipped} duplicate(s) skipped safely.", "success")
     return redirect(url_for("transparency"))
@@ -1466,6 +1619,12 @@ def api_ai_agent_save() -> Response:
     except Exception:
         return jsonify({"error": "Invalid botanical profile payload."}), 400
 
+    # Refuse saving unconfirmed identification results as verified campus trees.
+    if str(request.form.get("species_confirmed") or "").strip() != "1":
+        return jsonify({
+            "error": "Please confirm the identified species before saving it as a verified campus tree."
+        }), 400
+
     basic = profile.get("basic") or {}
     physical = profile.get("physical") or {}
     medicinal = profile.get("medicinal") or {}
@@ -1503,11 +1662,24 @@ def api_ai_agent_save() -> Response:
         latitude = lat_val
         longitude = lng_val
 
+    gps_acc_raw = (request.form.get("gps_accuracy_m") or "").strip()
+    gps_accuracy_m = safe_float(gps_acc_raw, None) if gps_acc_raw else None  # type: ignore[arg-type]
+    gps_source_raw = (request.form.get("gps_source") or "").strip()
+    gps_source = ("GPS" if gps_source_raw.upper() == "GPS" else "Manual") if has_gps else ""
+
+    location_description = (request.form.get("location_description") or "").strip()
+    remarks = (request.form.get("remarks") or "").strip()
+    soil_req = _clean(growing.get("suitable_soil"))
+    sunlight_req = _clean(growing.get("sunlight_requirements"))
+    water_req = _clean(growing.get("water_requirements"))
+    climate_req = _clean(growing.get("climate_suitability"))
+
     girth_raw = (request.form.get("girth_cm") or "").strip()
     height_raw = (request.form.get("height_m") or "").strip()
     girth_cm = safe_float(girth_raw, 0.0) if girth_raw else 0.0
     height_m = safe_float(height_raw, 0.0) if height_raw else 0.0
     has_measurements = girth_cm > 0 and height_m > 0
+    dbh_val = round(girth_cm / math.pi, 2) if girth_cm > 0 else None
 
     zone_name = (request.form.get("zone_name") or "").strip()
     health_status = normalize_health_status(request.form.get("health_status") or "Healthy")
@@ -1540,25 +1712,29 @@ def api_ai_agent_save() -> Response:
                 INSERT INTO trees (
                     tree_code, common_name, scientific_name, kannada_name,
                     species_category, family_name, genus, species_epithet,
-                    girth_cm, height_m, health_status,
-                    latitude, longitude, zone_name, micro_environment,
+                    girth_cm, height_m, dbh_cm, health_status,
+                    latitude, longitude, gps_accuracy_m, gps_source,
+                    zone_name, location_description, micro_environment,
                     characteristics, leaf_characteristics, bark_characteristics,
                     flowering_info, fruit_info, average_height_info, growth_characteristics,
                     ecological_uses, medicinal_uses, parts_used, environmental_benefits,
-                    soil_conservation, growing_conditions, climate_suitability,
-                    geographical_distribution, visual_explanation, botanical_sources_json,
-                    identification_date, field_data_status, gps_verified, measurements_verified,
-                    wood_density, last_inspection_date, photo_path, qr_path, record_source,
+                    soil_conservation, growing_conditions, soil_requirements,
+                    sunlight_requirements, water_requirements, climate_requirements,
+                    climate_suitability, geographical_distribution, visual_explanation,
+                    botanical_sources_json, identification_date, field_data_status,
+                    gps_verified, measurements_verified, is_verified, confirmed_by, confirmed_at,
+                    remarks, wood_density, last_inspection_date, photo_path, qr_path, record_source,
                     ai_identified, ai_confidence, ai_provider, botanical_source_url,
                     gbif_usage_key, created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tree_code, common_name, scientific_name, kannada_name,
                     species_category, family_name, genus, species_epithet,
-                    girth_cm, height_m, health_status,
+                    girth_cm, height_m, dbh_val, health_status,
                     latitude if has_gps else None, longitude if has_gps else None,
-                    zone_name or "Pending Zone", micro_env,
+                    gps_accuracy_m, gps_source,
+                    zone_name or "Pending Zone", location_description, micro_env,
                     _clean(physical.get("description")), _clean(physical.get("leaf_characteristics")),
                     _clean(physical.get("bark_characteristics")), _clean(physical.get("flowering_info")),
                     _clean(physical.get("fruit_info")), _clean(physical.get("average_height_info")),
@@ -1566,9 +1742,11 @@ def api_ai_agent_save() -> Response:
                     _clean(ecological.get("importance")), _clean(medicinal.get("uses")),
                     _clean(medicinal.get("parts_used")), _clean(ecological.get("environmental_benefits")),
                     _clean(ecological.get("soil_conservation")), _clean(growing.get("conditions")),
-                    _clean(growing.get("climate_suitability")), _clean(growing.get("geographical_distribution")),
+                    soil_req, sunlight_req, water_req, climate_req,
+                    climate_req, _clean(growing.get("geographical_distribution")),
                     _clean(profile.get("visual_explanation")), sources_json,
                     today_str, field_data_status, 1 if has_gps else 0, 1 if has_measurements else 0,
+                    user["username"], now_ts, remarks,
                     wood_density, today_str if has_measurements else "", photo_path,
                     ai_flag, conf_val, str(profile.get("provider") or ""), gbif_url,
                     gbif_key, user["username"], now_ts, now_ts,
@@ -1584,7 +1762,8 @@ def api_ai_agent_save() -> Response:
                 """,
                 (
                     tree_id, today_str, health_status, girth_cm,
-                    f"Auto-created by AI Identification Agent ({profile.get('provider') or 'Botanical Lookup'}). Field status: {field_data_status}.",
+                    f"Confirmed by {user['username']} after AI Identification ({profile.get('provider') or 'Botanical Lookup'}). Field status: {field_data_status}."
+                    + (f" Remarks: {remarks}" if remarks else ""),
                     photo_path, user["username"],
                 ),
             )
@@ -1595,6 +1774,18 @@ def api_ai_agent_save() -> Response:
                     uploaded_by=user["username"],
                     inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
                 )
+            if has_gps:
+                _record_gps_location(
+                    conn, tree_id, latitude, longitude, zone_name or "Pending Zone",
+                    location_description, gps_accuracy_m, gps_source, capture_date=now_ts,
+                )
+            if has_measurements:
+                _record_environmental_snapshot(
+                    conn, tree_id, girth_cm, height_m,
+                    wood_density=safe_float(wood_density, 0.0) or None,
+                    health_status=health_status, calculation_date=now_ts,
+                )
+        create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
@@ -1785,8 +1976,11 @@ def dashboard() -> str:
     trees = [enrich_tree_row(r) for r in raw_trees]
     zones = [dict(z) for z in raw_zones]
     for z in zones:
-        z["latitude"] = safe_float(z.get("latitude"), MAP_CENTER_LAT)
-        z["longitude"] = safe_float(z.get("longitude"), MAP_CENTER_LNG)
+        raw_zlat = z.get("latitude")
+        raw_zlng = z.get("longitude")
+        z["has_gps"] = raw_zlat is not None and raw_zlng is not None and str(raw_zlat) != "" and str(raw_zlng) != ""
+        z["latitude"] = safe_float(raw_zlat) if z["has_gps"] else None
+        z["longitude"] = safe_float(raw_zlng) if z["has_gps"] else None
         z["plantation_status"] = z.get("plantation_status") or "Proposed"
 
     pending_reports_count = int(pending_reports_row["cnt"]) if pending_reports_row else 0
@@ -1828,10 +2022,13 @@ def dashboard() -> str:
             "annual_o2_kg": t["metrics"]["annual_o2_kg"],
             "latitude": t["latitude"],
             "longitude": t["longitude"],
+            "gps_source": t["gps_source"],
+            "gps_accuracy_m": t["gps_accuracy_m"],
             "created_at": t.get("created_at") or "",
             "updated_at": t.get("updated_at") or "",
             "photo_url": t["photo_url"],
             "navigate_url": t["navigate_url"],
+            "osm_url": t["osm_url"],
             "profile_url": url_for("tree_profile", tree_id=t["id"]),
         }
         for t in trees
@@ -1851,11 +2048,13 @@ def dashboard() -> str:
             "selected_species": z.get("selected_species") or "",
             "plantation_status": z["plantation_status"],
             "recommended_species": z["recommended_species"],
+            "suitability_score": z.get("suitability_score"),
             "priority": z["priority"],
             "notes": z.get("notes") or "",
             "planner_url": url_for("planner"),
         }
         for z in zones
+        if z.get("has_gps")
     ]
 
     return render_template(
@@ -1974,6 +2173,13 @@ def load_sample_data() -> Response:
                     loss_date=loss_d or "2026-09-18", air_quality_context="High PM2.5 / Vehicle Exhaust",
                     notes="Auto-linked from illustrative sample record.", log_inspection=False,
                 )
+            _record_gps_location(
+                conn, tid, lat, lng, zone, "Illustrative sample coordinate", None, "Manual", capture_date=now_ts
+            )
+            _record_environmental_snapshot(
+                conn, tid, girth, height, wood_density=kb["wood_density"],
+                growth_rate=kb.get("growth_rate", "medium"), health_status=status, calculation_date=now_ts,
+            )
 
         for gap_name, lat, lng, micro, air, prio, note in [
             ("Canteen Courtyard Shade Gap", 13.13320, 77.56785, "Open Sunny Lawn", "Heat Island / High UV", "High", "Sample demo gap needing student shade canopy."),
@@ -2055,15 +2261,31 @@ def _handle_add_tree_post() -> str | Response:
         kannada_name = (request.form.get("kannada_name") or "").strip()
         family_name = (request.form.get("family_name") or "").strip()
         species_category = normalize_category(request.form.get("species_category"))
-        girth_cm = safe_float(request.form.get("girth_cm"), 0.0)
-        height_m = safe_float(request.form.get("height_m"), 0.0)
+        girth_raw = (request.form.get("girth_cm") or "").strip()
+        height_raw = (request.form.get("height_m") or "").strip()
+        girth_cm = safe_float(girth_raw, 0.0) if girth_raw else 0.0
+        height_m = safe_float(height_raw, 0.0) if height_raw else 0.0
+        has_measurements = girth_cm > 0 and height_m > 0
+        dbh_val = round(girth_cm / math.pi, 2) if girth_cm > 0 else None
+
         health_status = normalize_health_status(request.form.get("health_status"))
-        latitude = safe_float(request.form.get("latitude"), MAP_CENTER_LAT)
-        longitude = safe_float(request.form.get("longitude"), MAP_CENTER_LNG)
-        zone_name = (request.form.get("zone_name") or COMMON_ZONES[0]).strip()
+        lat_raw = (request.form.get("latitude") or "").strip()
+        lng_raw = (request.form.get("longitude") or "").strip()
+        has_gps = bool(lat_raw and lng_raw)
+        latitude: float | None = safe_float(lat_raw, 999.0) if has_gps else None
+        longitude: float | None = safe_float(lng_raw, 999.0) if has_gps else None
+        gps_acc_raw = (request.form.get("gps_accuracy_m") or "").strip()
+        gps_accuracy_m = safe_float(gps_acc_raw, None) if gps_acc_raw else None  # type: ignore[arg-type]
+        gps_source_raw = (request.form.get("gps_source") or "").strip()
+        gps_source = ("GPS" if gps_source_raw.upper() == "GPS" else "Manual") if has_gps else ""
+
+        zone_name = (request.form.get("zone_name") or ("Pending Zone" if not has_gps else COMMON_ZONES[0])).strip()
+        location_description = (request.form.get("location_description") or "").strip()
+        remarks = (request.form.get("remarks") or "").strip()
         micro_environment = (request.form.get("micro_environment") or MICRO_ENVIRONMENTS[1]).strip()
         if micro_environment not in MICRO_ENVIRONMENTS:
             micro_environment = MICRO_ENVIRONMENTS[1]
+        field_data_status = "Complete" if (has_gps and has_measurements) else "Pending Field Survey"
 
         characteristics = (request.form.get("characteristics") or "").strip()
         leaf_characteristics = (request.form.get("leaf_characteristics") or "").strip()
@@ -2093,12 +2315,12 @@ def _handle_add_tree_post() -> str | Response:
             errors.append("Common Name is required.")
         if not scientific_name:
             errors.append("Scientific Name is required.")
-        if girth_cm <= 0:
-            errors.append("Trunk Girth (cm) must be greater than 0.")
-        if height_m <= 0:
-            errors.append("Estimated Tree Height (m) must be greater than 0.")
-        if not (-90.0 <= latitude <= 90.0) or not (-180.0 <= longitude <= 180.0):
-            errors.append("Please enter valid GPS coordinates.")
+        if girth_raw and girth_cm <= 0:
+            errors.append("Trunk Girth (cm) must be greater than 0 (or leave blank if pending).")
+        if height_raw and height_m <= 0:
+            errors.append("Estimated Tree Height (m) must be greater than 0 (or leave blank if pending).")
+        if has_gps and (latitude is None or longitude is None or not (-90.0 <= latitude <= 90.0) or not (-180.0 <= longitude <= 180.0)):
+            errors.append("Please enter valid GPS coordinates (or leave both blank if pending).")
 
         with get_db() as conn:
             tree_code = custom_code if custom_code else generate_next_tree_code(conn)
@@ -2128,27 +2350,34 @@ def _handle_add_tree_post() -> str | Response:
                 """
                 INSERT INTO trees (
                     tree_code, common_name, scientific_name, kannada_name,
-                    species_category, family_name, girth_cm, height_m, health_status,
-                    loss_reason, loss_date, latitude, longitude, zone_name,
-                    micro_environment, characteristics, leaf_characteristics, bark_characteristics,
-                    flowering_info, fruit_info, ecological_uses, medicinal_uses,
-                    environmental_benefits, growing_conditions, geographical_distribution,
-                    wood_density, last_inspection_date, photo_path, qr_path, record_source,
-                    ai_identified, ai_confidence, ai_provider, botanical_source_url,
-                    gbif_usage_key, created_by, created_at, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    tree_code, common_name, scientific_name, kannada_name,
-                    species_category, family_name, girth_cm, height_m, health_status,
-                    loss_reason if health_status == LOST_STATUS else None,
-                    (loss_date or today_str) if health_status == LOST_STATUS else None,
-                    latitude, longitude, zone_name, micro_environment,
+                    species_category, family_name, girth_cm, height_m, dbh_cm, health_status,
+                    loss_reason, loss_date, latitude, longitude, gps_accuracy_m, gps_source,
+                    zone_name, location_description, micro_environment,
                     characteristics, leaf_characteristics, bark_characteristics,
                     flowering_info, fruit_info, ecological_uses, medicinal_uses,
                     environmental_benefits, growing_conditions, geographical_distribution,
-                    wood_density, today_str, photo_path, ai_identified, ai_confidence,
+                    wood_density, last_inspection_date, photo_path, qr_path, record_source,
+                    gps_verified, measurements_verified, field_data_status,
+                    is_verified, confirmed_by, confirmed_at, remarks,
+                    ai_identified, ai_confidence, ai_provider, botanical_source_url,
+                    gbif_usage_key, created_by, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'verified', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tree_code, common_name, scientific_name, kannada_name,
+                    species_category, family_name, girth_cm, height_m, dbh_val, health_status,
+                    loss_reason if health_status == LOST_STATUS else None,
+                    (loss_date or today_str) if health_status == LOST_STATUS else None,
+                    latitude, longitude, gps_accuracy_m, gps_source,
+                    zone_name, location_description, micro_environment,
+                    characteristics, leaf_characteristics, bark_characteristics,
+                    flowering_info, fruit_info, ecological_uses, medicinal_uses,
+                    environmental_benefits, growing_conditions, geographical_distribution,
+                    wood_density, today_str if has_measurements else "", photo_path,
+                    1 if has_gps else 0, 1 if has_measurements else 0, field_data_status,
+                    created_by, now_ts, remarks,
+                    ai_identified, ai_confidence,
                     ai_provider, botanical_source_url, gbif_usage_key, created_by, now_ts, now_ts,
                 ),
             )
@@ -2164,7 +2393,8 @@ def _handle_add_tree_post() -> str | Response:
                     tree_id,
                     loss_date if (health_status == LOST_STATUS and loss_date) else today_str,
                     health_status, girth_cm,
-                    "Verified field registration entry logged via BMSIT&M Tree Inventory.",
+                    "Verified field registration entry logged via BMSIT&M Tree Inventory."
+                    + (f" Remarks: {remarks}" if remarks else ""),
                     photo_path, created_by,
                 ),
             )
@@ -2174,6 +2404,16 @@ def _handle_add_tree_post() -> str | Response:
                     caption="Initial registration photograph", uploaded_by=created_by,
                     inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
                 )
+            if has_gps:
+                _record_gps_location(
+                    conn, tree_id, latitude, longitude, zone_name, location_description,
+                    gps_accuracy_m, gps_source, capture_date=now_ts,
+                )
+            if has_measurements:
+                _record_environmental_snapshot(
+                    conn, tree_id, girth_cm, height_m, wood_density=wood_density,
+                    health_status=health_status, calculation_date=now_ts,
+                )
             if health_status == LOST_STATUS:
                 mark_tree_as_lost(
                     conn, tree_id=tree_id, loss_reason=loss_reason or "Other",
@@ -2181,6 +2421,7 @@ def _handle_add_tree_post() -> str | Response:
                     notes="Logged directly as lost historical record during survey.",
                     log_inspection=False, inspector_name=created_by,
                 )
+        create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
 
         flash(f"Verified tree record {tree_code} ({common_name}) saved permanently with QR tag!", "success")
         return redirect(url_for("tree_profile", tree_id=tree_id))
@@ -2228,6 +2469,13 @@ def edit_tree(tree_id: int) -> str | Response:
 
         field_data_status = "Complete" if (has_gps and has_meas) else "Pending Field Survey"
         zone_name = (request.form.get("zone_name") or tree["zone_name"]).strip()
+        location_description = (request.form.get("location_description") or "").strip()
+        remarks = (request.form.get("remarks") or "").strip()
+        gps_acc_raw = (request.form.get("gps_accuracy_m") or "").strip()
+        gps_accuracy_m = safe_float(gps_acc_raw, None) if gps_acc_raw else tree.get("gps_accuracy_m")  # type: ignore[arg-type]
+        gps_source_raw = (request.form.get("gps_source") or "").strip()
+        gps_source = ("GPS" if gps_source_raw.upper() == "GPS" else ("Manual" if gps_source_raw else (tree.get("gps_source") or "Manual"))) if has_gps else ""
+        dbh_val = round(girth_cm / math.pi, 2) if girth_cm > 0 else None
         micro_environment = (request.form.get("micro_environment") or tree["micro_environment"]).strip()
         characteristics = (request.form.get("characteristics") or "").strip()
         leaf_characteristics = (request.form.get("leaf_characteristics") or "").strip()
@@ -2263,13 +2511,33 @@ def edit_tree(tree_id: int) -> str | Response:
             return render_template("edit_tree.html", tree=tree)
 
         now_ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+        gps_changed = (
+            has_gps
+            and (
+                not tree["has_gps"]
+                or abs(float(latitude or 0) - float(tree["latitude"] or 0)) > 1e-6
+                or abs(float(longitude or 0) - float(tree["longitude"] or 0)) > 1e-6
+                or zone_name != tree["zone_name"]
+                or location_description != (tree.get("location_description") or "")
+            )
+        )
+        meas_changed = (
+            has_meas
+            and (
+                not tree["has_measurements"]
+                or abs(girth_cm - float(tree["girth_cm"] or 0)) > 0.05
+                or abs(height_m - float(tree["height_m"] or 0)) > 0.05
+                or health_status != tree["health_status"]
+            )
+        )
         with get_db() as conn:
             conn.execute(
                 """
                 UPDATE trees
                 SET tree_code = ?, common_name = ?, scientific_name = ?, kannada_name = ?,
-                    family_name = ?, species_category = ?, girth_cm = ?, height_m = ?,
-                    health_status = ?, latitude = ?, longitude = ?, zone_name = ?,
+                    family_name = ?, species_category = ?, girth_cm = ?, height_m = ?, dbh_cm = ?,
+                    health_status = ?, latitude = ?, longitude = ?, gps_accuracy_m = ?, gps_source = ?,
+                    zone_name = ?, location_description = ?, remarks = ?,
                     micro_environment = ?, characteristics = ?, leaf_characteristics = ?,
                     bark_characteristics = ?, flowering_info = ?, fruit_info = ?,
                     ecological_uses = ?, medicinal_uses = ?, environmental_benefits = ?,
@@ -2280,8 +2548,9 @@ def edit_tree(tree_id: int) -> str | Response:
                 """,
                 (
                     tree_code, common_name, scientific_name, kannada_name,
-                    family_name, species_category, girth_cm, height_m,
-                    health_status, latitude, longitude, zone_name,
+                    family_name, species_category, girth_cm, height_m, dbh_val,
+                    health_status, latitude, longitude, gps_accuracy_m, gps_source,
+                    zone_name, location_description, remarks,
                     micro_environment, characteristics, leaf_characteristics,
                     bark_characteristics, flowering_info, fruit_info,
                     ecological_uses, medicinal_uses, environmental_benefits,
@@ -2290,6 +2559,18 @@ def edit_tree(tree_id: int) -> str | Response:
                     record_source, now_ts, tree_id,
                 ),
             )
+            if gps_changed:
+                _record_gps_location(
+                    conn, tree_id, latitude, longitude, zone_name, location_description,
+                    gps_accuracy_m, gps_source, capture_date=now_ts,
+                )
+            if meas_changed:
+                _record_environmental_snapshot(
+                    conn, tree_id, girth_cm, height_m,
+                    wood_density=safe_float(tree.get("wood_density"), 0.0) or None,
+                    growth_rate=tree.get("growth_rate") or "medium",
+                    health_status=health_status, calculation_date=now_ts,
+                )
             if health_status == LOST_STATUS and tree["health_status"] != LOST_STATUS:
                 user = get_current_user()
                 mark_tree_as_lost(
@@ -2301,6 +2582,7 @@ def edit_tree(tree_id: int) -> str | Response:
                     log_inspection=True,
                     inspector_name=user["username"] if user else "",
                 )
+        create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
         flash(f"Tree record {tree_code} updated.", "success")
         return redirect(url_for("tree_profile", tree_id=tree_id))
 
@@ -2396,6 +2678,12 @@ def tree_profile(tree_id: int) -> str:
         raw_reports = conn.execute(
             "SELECT * FROM citizen_reports WHERE tree_id = ? ORDER BY reported_at DESC, id DESC", (tree_id,)
         ).fetchall()
+        raw_gps_history = conn.execute(
+            "SELECT * FROM gps_locations WHERE tree_id = ? ORDER BY capture_date DESC, id DESC", (tree_id,)
+        ).fetchall()
+        raw_env_history = conn.execute(
+            "SELECT * FROM environmental_records WHERE tree_id = ? ORDER BY calculation_date DESC, id DESC", (tree_id,)
+        ).fetchall()
         linked_zone_row = conn.execute(
             "SELECT * FROM planting_zones WHERE previous_tree_code = ? ORDER BY id DESC LIMIT 1", (raw_tree["tree_code"],)
         ).fetchone()
@@ -2419,6 +2707,8 @@ def tree_profile(tree_id: int) -> str:
 
     inspections_desc = list(reversed(inspections))
     reports = [dict(r) for r in raw_reports]
+    gps_history = [dict(g) for g in raw_gps_history]
+    env_history = [dict(e) for e in raw_env_history]
     linked_zone = dict(linked_zone_row) if linked_zone_row else None
     air_ctx = linked_zone.get("air_quality_context") if linked_zone else infer_air_quality_from_micro(tree["micro_environment"])
     replacement_rec = recommend_replacement_trees_v2(
@@ -2452,6 +2742,8 @@ def tree_profile(tree_id: int) -> str:
         inspections_desc=inspections_desc,
         photos=photos,
         reports=reports,
+        gps_history=gps_history,
+        env_history=env_history,
         linked_zone=linked_zone,
         replacement_rec=replacement_rec,
         recovery_projection=recovery_projection,
@@ -2559,6 +2851,13 @@ def add_inspection(tree_id: int) -> Response:
             conn.execute(
                 "UPDATE trees SET girth_cm = ?, health_status = ?, last_inspection_date = ?, updated_at = ? WHERE id = ?",
                 (girth_cm if girth_cm > 0 else tree["girth_cm"], health_status, inspection_date, now_ts, tree_id),
+            )
+
+        if girth_cm > 0 and safe_float(tree["height_m"]) > 0:
+            _record_environmental_snapshot(
+                conn, tree_id, girth_cm, safe_float(tree["height_m"]),
+                wood_density=safe_float(tree["wood_density"], 0.0) or None,
+                health_status=health_status, calculation_date=now_ts,
             )
 
         if health_status == LOST_STATUS:
@@ -2779,21 +3078,32 @@ def create_planting_zone() -> Response:
         size_preference=size_preference, native_preference=native_preference, top_n=5,
     )
     now_ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+    top_score = float(rec["species"][0]["suitability_score"]) if rec.get("species") else None
+    rec_explanation = rec.get("rationale") or ""
     with get_db() as conn:
+        prev_tree_id = None
+        if origin_type == "Lost Tree Replacement" and previous_tree_code:
+            pt_row = conn.execute(
+                "SELECT id FROM trees WHERE UPPER(tree_code) = ?", (previous_tree_code.upper(),)
+            ).fetchone()
+            if pt_row:
+                prev_tree_id = int(pt_row["id"])
         conn.execute(
             """
             INSERT INTO planting_zones (
                 zone_name, latitude, longitude, micro_environment, air_quality_context,
-                origin_type, previous_tree_code, selected_species, recommended_species,
+                origin_type, previous_tree_code, previous_tree_id, selected_species,
+                recommended_species, suitability_score, recommendation_explanation,
                 priority, plantation_status, notes, sunlight, soil_type, soil_moisture,
                 water_availability, planting_space, root_clearance, avg_temp_c, rainfall_mm,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Proposed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Proposed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 zone_name, latitude, longitude, micro_environment, air_quality_context,
                 origin_type, previous_tree_code if origin_type == "Lost Tree Replacement" else None,
-                selected_species, rec["recommended_species_text"], priority, notes,
+                prev_tree_id, selected_species, rec["recommended_species_text"],
+                top_score, rec_explanation, priority, notes,
                 rec["inputs"]["sunlight"], rec["inputs"]["soil_type"], rec["inputs"]["soil_moisture"],
                 rec["inputs"]["water_availability"], rec["inputs"]["planting_space"],
                 rec["inputs"]["root_clearance"], avg_temp_c, rainfall_mm, now_ts, now_ts,
@@ -2857,6 +3167,15 @@ def update_planting_zone_status(zone_id: int) -> Response:
             planted_tree_id = int(cur.lastrowid)
             qr_rel = generate_tree_qr(planted_tree_id, new_code, base_url=request.host_url.rstrip("/"))
             conn.execute("UPDATE trees SET qr_path = ? WHERE id = ?", (qr_rel, planted_tree_id))
+            if zone["latitude"] is not None and zone["longitude"] is not None:
+                _record_gps_location(
+                    conn, planted_tree_id, safe_float(zone["latitude"]), safe_float(zone["longitude"]),
+                    zone["zone_name"], f"Sapling planted at Replanting Zone #{zone_id}", None, "Manual", capture_date=now_ts,
+                )
+            _record_environmental_snapshot(
+                conn, planted_tree_id, 8.0, 2.0, wood_density=kb["wood_density"],
+                growth_rate=kb.get("growth_rate", "medium"), health_status="Healthy", calculation_date=now_ts,
+            )
             conn.execute(
                 """
                 INSERT INTO inspections (tree_id, inspection_date, health_status, girth_cm, notes, photo_path, inspector_name)
@@ -3034,6 +3353,7 @@ def transparency() -> str:
         verified_cnt=verified_cnt,
         kb_species_count=len(CANONICAL_SPECIES_KB),
         is_postgres=is_postgres_url(DATABASE_URL),
+        auto_backups=list_auto_backups(DB_PATH, DATABASE_URL),
     )
 
 

@@ -63,7 +63,7 @@
   <div class="kpi-card kpi-warning">
     <div class="kpi-top"><span class="kpi-label">Needs Attention</span><span class="kpi-icon" aria-hidden="true">&#9650;</span></div>
     <span class="kpi-value">{{ summary.attention_count }}</span>
-    <span class="kpi-meta">{{ summary.pending_reports_count }} open citizen alert(s)</span>
+    <span class="kpi-meta">{{ summary.pending_inspection_count }} pending inspection &bull; {{ summary.pending_reports_count }} alert(s)</span>
   </div>
   <div class="kpi-card kpi-lost">
     <div class="kpi-top"><span class="kpi-label">Critical / Dry / Lost</span><span class="kpi-icon" aria-hidden="true">!</span></div>
@@ -81,9 +81,9 @@
     <span class="kpi-meta">{{ summary.campus_zones_count }} zones &bull; {{ summary.pending_replanting_zones }} replanting pending</span>
   </div>
   <div class="kpi-card kpi-co2">
-    <div class="kpi-top"><span class="kpi-label">Total CO₂e Stored</span><span class="kpi-icon" aria-hidden="true">C</span></div>
+    <div class="kpi-top"><span class="kpi-label">Total CO₂e Stored (Est.)</span><span class="kpi-icon" aria-hidden="true">C</span></div>
     <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.82rem;">t</small></span>
-    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; Native: {{ summary.native_carbon_kg|num(0) }} kg C</span>
+    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; Carbon: {{ summary.active_carbon_kg|num(0) }} kg C</span>
   </div>
   <div class="kpi-card kpi-healthy">
     <div class="kpi-top"><span class="kpi-label">Annual CO₂ / O₂ (Est.)</span><span class="kpi-icon" aria-hidden="true">O₂</span></div>

@@ -106,12 +106,16 @@
           <div class="detail-item-val flex-wrap">
             {% if tree.has_gps %}
               <span>{{ tree.latitude|num(5) }}, {{ tree.longitude|num(5) }}</span>
+              {% if tree.gps_source %}<span class="badge badge-forest" style="font-size:0.65rem;">{{ tree.gps_source }}{% if tree.gps_accuracy_m %} &plusmn;{{ tree.gps_accuracy_m|num(0) }}m{% endif %}</span>{% endif %}
               <button type="button" class="btn btn-outline btn-sm" id="copyCoordsBtn">Copy</button>
+              <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="{{ tree.osm_url }}">OSM &nearr;</a>
             {% else %}
               <span class="badge badge-sample">Pending GPS Survey</span>
             {% endif %}
           </div>
         </div>
+        {% if tree.location_description %}<div><div class="detail-item-label">Location Description</div><div class="detail-item-val">{{ tree.location_description }}</div></div>{% endif %}
+        {% if tree.remarks %}<div><div class="detail-item-label">Survey Remarks</div><div class="detail-item-val">{{ tree.remarks }}</div></div>{% endif %}
         <div><div class="detail-item-label">Registration Date</div><div class="detail-item-val">{{ tree.created_at }}</div></div>
         <div><div class="detail-item-label">Last Inspection Date</div><div class="detail-item-val">{{ tree.last_inspection_date or '—' }}</div></div>
         <div><div class="detail-item-label">Last Updated</div><div class="detail-item-val">{{ tree.updated_at }}</div></div>
@@ -350,7 +354,7 @@
         <div class="metric-tile" style="grid-column:1 / -1;"><div class="metric-tile-label">Est. Annual O₂ Production (Modeled)</div><div class="metric-tile-value">{{ tree.metrics.annual_o2_kg|num(1) }} kg O₂/yr</div></div>
       </div>
       <p class="text-small text-muted mt-2 mb-0">
-        Chave et al. (2014) • IPCC (2006) • Nowak et al. (2007). ρ = {{ tree.metrics.wood_density }} g/cm³{% if tree.metrics.wood_density_is_default %} (default){% endif %}. <a href="{{ url_for('transparency') }}">Methodology &rarr;</a>
+        <strong>Measured:</strong> Height, Girth, DBH. <strong>Estimated:</strong> Biomass, Carbon, CO₂e &amp; O₂ — Chave et al. (2014) • IPCC (2006) • Nowak et al. (2007). ρ = {{ tree.metrics.wood_density }} g/cm³{% if tree.metrics.wood_density_is_default %} (default){% endif %}.{% if env_history %} ({{ env_history|length }} snapshot{{ '' if env_history|length == 1 else 's' }} in <code>environmental_records</code>.){% endif %} <a href="{{ url_for('transparency') }}">Methodology &rarr;</a>
       </p>
     </div>
 
@@ -401,10 +405,13 @@
     <div class="card">
       <div class="card-header" style="margin-bottom:0.6rem;">
         <h3 class="card-title">Campus GPS Location</h3>
-        {% if tree.has_gps %}<a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ tree.navigate_url }}">Navigate &nearr;</a>{% endif %}
+        {% if tree.has_gps %}<div class="flex-wrap" style="gap:0.3rem;"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="{{ tree.osm_url }}">OSM &nearr;</a><a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ tree.navigate_url }}">Navigate &nearr;</a></div>{% endif %}
       </div>
       {% if tree.has_gps %}
         <div id="treeMiniMap" class="leaflet-map-sm"></div>
+        {% if gps_history %}
+          <div class="text-small text-muted mt-1">{{ gps_history|length }} location snapshot(s) logged in <code>gps_locations</code>. Latest: {{ gps_history[0].location_source }}{% if gps_history[0].gps_accuracy_m %} (&plusmn;{{ gps_history[0].gps_accuracy_m|num(0) }} m){% endif %}.</div>
+        {% endif %}
       {% else %}
         <div class="empty-state" style="padding:1.2rem;">
           <p class="text-small mb-1"><strong>GPS Pending</strong> — no fabricated coordinates were assigned.</p>

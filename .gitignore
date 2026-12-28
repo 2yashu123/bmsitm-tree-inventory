@@ -9,3 +9,4 @@ trees.db-wal
 trees.db-shm
 static/uploads/*
 static/qrcodes/*
+backups/

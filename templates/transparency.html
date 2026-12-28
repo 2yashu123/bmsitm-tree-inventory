@@ -28,6 +28,16 @@
         <div class="metric-tile"><div class="metric-tile-label">{{ tbl }}</div><div class="metric-tile-value">{{ cnt }}</div></div>
       {% endfor %}
     </div>
+    {% if not is_postgres %}
+      <div class="text-small text-muted mt-2">
+        <strong>Automatic Rolling SQLite Backups:</strong>
+        {% if auto_backups %}
+          {{ auto_backups|length }} snapshot(s) in <code>backups/</code> (latest: {{ auto_backups[0].filename }}, {{ auto_backups[0].size_kb }} KB).
+        {% else %}
+          Active (runs automatically via SQLite online backup API once at least 1 tree is saved).
+        {% endif %}
+      </div>
+    {% endif %}
   </div>
 
   <div class="card">

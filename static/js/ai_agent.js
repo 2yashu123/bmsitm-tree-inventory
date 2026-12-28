@@ -43,6 +43,46 @@
     var activeProfile = null;
     var activeCandidates = [];
     var activeTab = "overview";
+    var gpsSource = "";
+    var gpsAccuracyM = "";
+    var confirmCheck = document.getElementById("speciesConfirmedCheck");
+    var optOsmLink = document.getElementById("optOsmLink");
+    var optLatEl = document.getElementById("optLat");
+    var optLngEl = document.getElementById("optLng");
+
+    function syncConfirmGate() {
+      if (!saveBtn) return;
+      saveBtn.disabled = !(activeProfile && confirmCheck && confirmCheck.checked);
+    }
+    if (confirmCheck) {
+      confirmCheck.addEventListener("change", syncConfirmGate);
+    }
+
+    function updateOsmPreviewLink() {
+      if (!optOsmLink || !optLatEl || !optLngEl) return;
+      var la = parseFloat(optLatEl.value);
+      var ln = parseFloat(optLngEl.value);
+      if (Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180) {
+        optOsmLink.href = "https://www.openstreetmap.org/?mlat=" + la.toFixed(6) + "&mlon=" + ln.toFixed(6) + "#map=19/" + la.toFixed(6) + "/" + ln.toFixed(6);
+        optOsmLink.classList.remove("hidden");
+      } else {
+        optOsmLink.classList.add("hidden");
+      }
+    }
+    [optLatEl, optLngEl].forEach(function (inp) {
+      if (!inp) return;
+      inp.addEventListener("input", function () {
+        if (optLatEl.value.trim() && optLngEl.value.trim()) {
+          gpsSource = "Manual";
+          gpsAccuracyM = "";
+          if (optGpsStatus) optGpsStatus.textContent = "GPS source: Manually entered coordinates.";
+        } else {
+          gpsSource = "";
+          gpsAccuracyM = "";
+        }
+        updateOsmPreviewLink();
+      });
+    });
 
     // IndexedDB persistence so photo survives sign-in redirect seamlessly
     function openStore(cb) {
@@ -219,7 +259,11 @@
       saveBanner.classList.add("hidden");
       qrBtn.classList.add("hidden");
       scannerStage.classList.remove("is-scanning");
-      saveBtn.disabled = false;
+      if (confirmCheck) confirmCheck.checked = false;
+      gpsSource = "";
+      gpsAccuracyM = "";
+      if (optOsmLink) optOsmLink.classList.add("hidden");
+      saveBtn.disabled = true;
       saveBtn.textContent = "💾 Save to Campus Inventory";
     }
     if (resetBtn) resetBtn.addEventListener("click", resetAll);
@@ -413,6 +457,8 @@
       }
 
       renderTab(activeTab);
+      if (confirmCheck) confirmCheck.checked = false;
+      syncConfirmGate();
       profSection.classList.remove("hidden");
       profSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -564,50 +610,68 @@
     if (lookupBtn) lookupBtn.addEventListener("click", runLookup);
     if (lookupInput) lookupInput.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); runLookup(); } });
 
-    // Optional GPS capture inside pending survey drawer
+    // Optional GPS capture inside campus survey section
     var optGpsBtn = document.getElementById("optGpsBtn");
     var optGpsStatus = document.getElementById("optGpsStatus");
     if (optGpsBtn) {
       optGpsBtn.addEventListener("click", function () {
         if (!navigator.geolocation) {
-          if (optGpsStatus) optGpsStatus.textContent = "Geolocation unavailable — leave blank to save as Pending GPS.";
+          if (optGpsStatus) optGpsStatus.textContent = "Geolocation unavailable in this browser — enter coordinates manually or leave blank (Pending GPS).";
           return;
         }
         optGpsBtn.disabled = true;
+        if (optGpsStatus) optGpsStatus.textContent = "Requesting browser location permission...";
         navigator.geolocation.getCurrentPosition(
           function (pos) {
             optGpsBtn.disabled = false;
-            document.getElementById("optLat").value = pos.coords.latitude.toFixed(6);
-            document.getElementById("optLng").value = pos.coords.longitude.toFixed(6);
-            if (optGpsStatus) optGpsStatus.textContent = "Captured ±" + Math.round(pos.coords.accuracy || 0) + " m accuracy.";
+            var acc = Math.round((pos.coords.accuracy || 0) * 10) / 10;
+            optLatEl.value = pos.coords.latitude.toFixed(6);
+            optLngEl.value = pos.coords.longitude.toFixed(6);
+            gpsSource = "GPS";
+            gpsAccuracyM = String(acc);
+            updateOsmPreviewLink();
+            if (optGpsStatus) optGpsStatus.textContent = "Captured real GPS (±" + Math.round(acc) + " m accuracy) — source: GPS.";
           },
           function (err) {
             optGpsBtn.disabled = false;
-            if (optGpsStatus) optGpsStatus.textContent = "GPS denied/failed (" + (err.message || "error") + "). Leaving blank saves honestly as Pending.";
+            gpsSource = "";
+            gpsAccuracyM = "";
+            if (optGpsStatus) optGpsStatus.textContent = "Location permission denied or unavailable (" + (err.message || "error") + "). Enter latitude/longitude manually or leave blank as Pending.";
           },
-          { enableHighAccuracy: true, timeout: 10000 }
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
       });
     }
 
-    // Save to Campus Inventory (NO manual botanical typing required!)
+    // Save to Campus Inventory (only after explicit species confirmation!)
     if (saveBtn) {
       saveBtn.addEventListener("click", function () {
         if (!activeProfile) return;
+        if (!confirmCheck || !confirmCheck.checked) {
+          saveBanner.className = "studio-notice error";
+          saveBanner.textContent = "Please tick 'Confirm Species Identification' before saving this tree to SQLite.";
+          saveBanner.classList.remove("hidden");
+          return;
+        }
         saveBtn.disabled = true;
         saveBtn.textContent = "Saving record...";
         var fd = new FormData();
+        fd.append("species_confirmed", "1");
         fd.append("profile_json", JSON.stringify(activeProfile));
         if (stagedPhotos.length) {
           fd.append("photo", stagedPhotos[0].file);
           fd.append("photo_type", stagedPhotos[0].organ === "auto" ? "full_tree" : stagedPhotos[0].organ);
         }
-        fd.append("latitude", (document.getElementById("optLat").value || "").trim());
-        fd.append("longitude", (document.getElementById("optLng").value || "").trim());
+        fd.append("latitude", (optLatEl.value || "").trim());
+        fd.append("longitude", (optLngEl.value || "").trim());
+        fd.append("gps_source", (optLatEl.value.trim() && optLngEl.value.trim()) ? (gpsSource || "Manual") : "");
+        fd.append("gps_accuracy_m", gpsAccuracyM || "");
         fd.append("zone_name", (document.getElementById("optZone").value || "").trim());
+        fd.append("location_description", (document.getElementById("optLocDesc").value || "").trim());
         fd.append("height_m", (document.getElementById("optHeight").value || "").trim());
         fd.append("girth_cm", (document.getElementById("optGirth").value || "").trim());
         fd.append("health_status", (document.getElementById("optHealth").value || "Healthy").trim());
+        fd.append("remarks", (document.getElementById("optRemarks").value || "").trim());
         fd.append("override_common_name", (document.getElementById("corrCommon").value || "").trim());
         fd.append("override_scientific_name", (document.getElementById("corrSci").value || "").trim());
         fd.append("override_kannada_name", (document.getElementById("corrKn").value || "").trim());
