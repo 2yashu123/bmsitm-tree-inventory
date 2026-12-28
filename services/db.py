@@ -1,14 +1,19 @@
-"""Database, Persistent Storage, and Schema Migration Layer for EcoCanopy.
+"""Database, Persistent Storage, Schema Migration & Backup Layer.
 
 Supports:
   - SQLite 3 (default local dev or Render Persistent Disk via DATA_DIR env var)
-  - PostgreSQL (optional, via DATABASE_URL env var — e.g., Render Postgres / Supabase / Neon)
-  - Optional Cloudinary persistent image storage (for Render Free Tier without disks)
+  - PostgreSQL (via DATABASE_URL env var — Render Postgres / Supabase / Neon)
+  - Persistent original photograph storage (DATA_DIR disk or Cloudinary CDN)
+  - Full photo history table (`tree_photos`) linked to `trees.id` & `inspections.id`
+  - Safe additive schema migrations so existing records are never lost
+  - Lossless JSON backup export (excluding password hashes) & safe restore
 """
 
 from __future__ import annotations
 
 import hashlib
+import io
+import logging
 import os
 import sqlite3
 import time
@@ -19,6 +24,8 @@ from typing import Any, Iterator
 import requests
 from PIL import Image
 from werkzeug.utils import secure_filename
+
+logger = logging.getLogger(__name__)
 
 # Optional PostgreSQL driver (imported only when DATABASE_URL is configured).
 try:
@@ -128,27 +135,38 @@ class _CompatConnection:
 
 def get_storage_backend_info(db_path: str, database_url: str | None) -> dict[str, Any]:
     """Return transparent metadata about active database and photo storage backends."""
-    db_type = "PostgreSQL" if (is_postgres_url(database_url) and psycopg is not None) else "SQLite 3"
-    db_location = (
-        "Managed PostgreSQL (DATABASE_URL)"
-        if db_type == "PostgreSQL"
-        else db_path
-    )
+    pg_requested = is_postgres_url(database_url)
+    pg_active = pg_requested and psycopg is not None
+    if pg_requested and not pg_active:
+        logger.warning(
+            "DATABASE_URL is set to PostgreSQL, but psycopg is not installed; falling back to SQLite."
+        )
+
+    db_type = "PostgreSQL" if pg_active else "SQLite 3"
+    db_location = "Managed PostgreSQL (DATABASE_URL)" if pg_active else db_path
     cloudinary_configured = is_cloudinary_configured()
     data_dir = (os.environ.get("DATA_DIR") or "").strip()
+
     if cloudinary_configured:
         photo_storage = "Cloudinary CDN (Persistent Cloud Storage)"
     elif data_dir:
         photo_storage = f"Persistent Disk ({os.path.join(data_dir, 'uploads')})"
     else:
         photo_storage = "Local Filesystem (static/uploads — ephemeral on Render Free Tier)"
+
     return {
         "db_type": db_type,
         "db_location": db_location,
-        "db_persistent": db_type == "PostgreSQL" or bool(data_dir),
+        "db_persistent": pg_active or bool(data_dir),
+        "db_warning": (
+            "DATABASE_URL is configured but psycopg is missing — install psycopg[binary]."
+            if (pg_requested and not pg_active)
+            else ""
+        ),
         "photo_storage": photo_storage,
         "photo_persistent": cloudinary_configured or bool(data_dir),
         "cloudinary_configured": cloudinary_configured,
+        "data_dir_configured": bool(data_dir),
     }
 
 
@@ -165,6 +183,7 @@ def open_connection(db_path: str, database_url: str | None = None) -> Iterator[_
         raw = sqlite3.connect(db_path, timeout=20)
         raw.row_factory = sqlite3.Row
         raw.execute("PRAGMA foreign_keys = ON;")
+        raw.execute("PRAGMA journal_mode = WAL;")
         conn = _CompatConnection(raw, backend="sqlite")
 
     try:
@@ -177,12 +196,33 @@ def open_connection(db_path: str, database_url: str | None = None) -> Iterator[_
         conn.close()
 
 
-# New columns added safely via idempotent migrations so existing DBs are never lost.
+# Additive idempotent migrations — existing databases keep 100% of their records.
 TREE_MIGRATION_COLUMNS: list[tuple[str, str]] = [
     ("family_name", "TEXT DEFAULT ''"),
+    ("genus", "TEXT DEFAULT ''"),
+    ("species_epithet", "TEXT DEFAULT ''"),
     ("characteristics", "TEXT DEFAULT ''"),
+    ("leaf_characteristics", "TEXT DEFAULT ''"),
+    ("bark_characteristics", "TEXT DEFAULT ''"),
+    ("flowering_info", "TEXT DEFAULT ''"),
+    ("fruit_info", "TEXT DEFAULT ''"),
+    ("average_height_info", "TEXT DEFAULT ''"),
+    ("growth_characteristics", "TEXT DEFAULT ''"),
     ("medicinal_uses", "TEXT DEFAULT ''"),
+    ("parts_used", "TEXT DEFAULT ''"),
     ("environmental_benefits", "TEXT DEFAULT ''"),
+    ("soil_conservation", "TEXT DEFAULT ''"),
+    ("growing_conditions", "TEXT DEFAULT ''"),
+    ("climate_suitability", "TEXT DEFAULT ''"),
+    ("geographical_distribution", "TEXT DEFAULT ''"),
+    ("visual_explanation", "TEXT DEFAULT ''"),
+    ("botanical_sources_json", "TEXT DEFAULT ''"),
+    ("identification_date", "TEXT DEFAULT ''"),
+    ("field_data_status", "TEXT DEFAULT 'Complete'"),
+    ("gps_verified", "INTEGER DEFAULT 1"),
+    ("measurements_verified", "INTEGER DEFAULT 1"),
+    ("wood_density", "REAL"),
+    ("last_inspection_date", "TEXT DEFAULT ''"),
     ("record_source", "TEXT DEFAULT 'verified'"),
     ("ai_identified", "INTEGER DEFAULT 0"),
     ("ai_confidence", "REAL"),
@@ -192,6 +232,55 @@ TREE_MIGRATION_COLUMNS: list[tuple[str, str]] = [
     ("updated_at", "TEXT DEFAULT ''"),
     ("created_by", "TEXT DEFAULT ''"),
 ]
+
+INSPECTION_MIGRATION_COLUMNS: list[tuple[str, str]] = [
+    ("visible_damage", "TEXT DEFAULT ''"),
+    ("disease_symptoms", "TEXT DEFAULT ''"),
+    ("dryness_level", "TEXT DEFAULT ''"),
+    ("leaf_condition", "TEXT DEFAULT ''"),
+    ("branch_damage", "TEXT DEFAULT ''"),
+    ("trunk_condition", "TEXT DEFAULT ''"),
+    ("inspector_name", "TEXT DEFAULT ''"),
+    ("ai_health_summary", "TEXT DEFAULT ''"),
+    ("ai_health_priority", "TEXT DEFAULT ''"),
+    ("ai_health_confidence", "REAL"),
+]
+
+ZONE_MIGRATION_COLUMNS: list[tuple[str, str]] = [
+    ("selected_species", "TEXT DEFAULT ''"),
+    ("plantation_status", "TEXT DEFAULT 'Proposed'"),
+    ("planted_date", "TEXT DEFAULT ''"),
+    ("planted_tree_id", "INTEGER"),
+    ("sunlight", "TEXT DEFAULT ''"),
+    ("soil_type", "TEXT DEFAULT ''"),
+    ("soil_moisture", "TEXT DEFAULT ''"),
+    ("water_availability", "TEXT DEFAULT ''"),
+    ("planting_space", "TEXT DEFAULT ''"),
+    ("root_clearance", "TEXT DEFAULT ''"),
+    ("avg_temp_c", "REAL"),
+    ("rainfall_mm", "REAL"),
+    ("created_at", "TEXT DEFAULT ''"),
+    ("updated_at", "TEXT DEFAULT ''"),
+]
+
+
+def _migrate_table_columns(
+    conn: _CompatConnection,
+    table_name: str,
+    columns: list[tuple[str, str]],
+) -> None:
+    if conn.backend == "postgres":
+        for col_name, col_def in columns:
+            pg_def = col_def.replace("REAL", "DOUBLE PRECISION")
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_def}")
+    else:
+        existing_cols = {
+            row["name"]
+            for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        }
+        for col_name, col_def in columns:
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
 
 
 def init_schema(db_path: str, database_url: str | None = None) -> None:
@@ -213,8 +302,8 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     health_status TEXT NOT NULL,
                     loss_reason TEXT,
                     loss_date TEXT,
-                    latitude DOUBLE PRECISION NOT NULL,
-                    longitude DOUBLE PRECISION NOT NULL,
+                    latitude DOUBLE PRECISION,
+                    longitude DOUBLE PRECISION,
                     zone_name TEXT DEFAULT '',
                     micro_environment TEXT NOT NULL,
                     characteristics TEXT DEFAULT '',
@@ -244,6 +333,17 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     photo_path TEXT DEFAULT ''
                 );
 
+                CREATE TABLE IF NOT EXISTS tree_photos (
+                    id SERIAL PRIMARY KEY,
+                    tree_id INTEGER NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
+                    inspection_id INTEGER REFERENCES inspections(id) ON DELETE SET NULL,
+                    photo_path TEXT NOT NULL,
+                    photo_type TEXT DEFAULT 'full_tree',
+                    caption TEXT DEFAULT '',
+                    uploaded_by TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS citizen_reports (
                     id SERIAL PRIMARY KEY,
                     tree_id INTEGER NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
@@ -256,8 +356,8 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                 CREATE TABLE IF NOT EXISTS planting_zones (
                     id SERIAL PRIMARY KEY,
                     zone_name TEXT NOT NULL,
-                    latitude DOUBLE PRECISION NOT NULL,
-                    longitude DOUBLE PRECISION NOT NULL,
+                    latitude DOUBLE PRECISION,
+                    longitude DOUBLE PRECISION,
                     micro_environment TEXT NOT NULL,
                     air_quality_context TEXT NOT NULL,
                     origin_type TEXT NOT NULL,
@@ -277,19 +377,6 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                 );
                 """
             )
-            for col_name, col_def in TREE_MIGRATION_COLUMNS:
-                pg_def = col_def.replace("REAL", "DOUBLE PRECISION")
-                conn.execute(f"ALTER TABLE trees ADD COLUMN IF NOT EXISTS {col_name} {pg_def}")
-            conn.executescript(
-                """
-                CREATE INDEX IF NOT EXISTS idx_trees_status ON trees(health_status);
-                CREATE INDEX IF NOT EXISTS idx_trees_zone ON trees(zone_name);
-                CREATE INDEX IF NOT EXISTS idx_trees_source ON trees(record_source);
-                CREATE INDEX IF NOT EXISTS idx_inspections_tree ON inspections(tree_id, inspection_date);
-                CREATE INDEX IF NOT EXISTS idx_reports_status ON citizen_reports(status);
-                CREATE INDEX IF NOT EXISTS idx_zones_prev_code ON planting_zones(previous_tree_code);
-                """
-            )
         else:
             conn.executescript(
                 """
@@ -305,8 +392,8 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     health_status TEXT NOT NULL,
                     loss_reason TEXT,
                     loss_date TEXT,
-                    latitude REAL NOT NULL,
-                    longitude REAL NOT NULL,
+                    latitude REAL,
+                    longitude REAL,
                     zone_name TEXT DEFAULT '',
                     micro_environment TEXT NOT NULL,
                     ecological_uses TEXT DEFAULT '',
@@ -326,6 +413,19 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                     FOREIGN KEY (tree_id) REFERENCES trees(id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS tree_photos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tree_id INTEGER NOT NULL,
+                    inspection_id INTEGER,
+                    photo_path TEXT NOT NULL,
+                    photo_type TEXT DEFAULT 'full_tree',
+                    caption TEXT DEFAULT '',
+                    uploaded_by TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (tree_id) REFERENCES trees(id) ON DELETE CASCADE,
+                    FOREIGN KEY (inspection_id) REFERENCES inspections(id) ON DELETE SET NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS citizen_reports (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     tree_id INTEGER NOT NULL,
@@ -339,8 +439,8 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                 CREATE TABLE IF NOT EXISTS planting_zones (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     zone_name TEXT NOT NULL,
-                    latitude REAL NOT NULL,
-                    longitude REAL NOT NULL,
+                    latitude REAL,
+                    longitude REAL,
                     micro_environment TEXT NOT NULL,
                     air_quality_context TEXT NOT NULL,
                     origin_type TEXT NOT NULL,
@@ -361,33 +461,103 @@ def init_schema(db_path: str, database_url: str | None = None) -> None:
                 """
             )
 
-            existing_cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(trees)").fetchall()
-            }
-            for col_name, col_def in TREE_MIGRATION_COLUMNS:
-                if col_name not in existing_cols:
-                    conn.execute(f"ALTER TABLE trees ADD COLUMN {col_name} {col_def}")
+        _migrate_table_columns(conn, "trees", TREE_MIGRATION_COLUMNS)
+        _migrate_table_columns(conn, "inspections", INSPECTION_MIGRATION_COLUMNS)
+        _migrate_table_columns(conn, "planting_zones", ZONE_MIGRATION_COLUMNS)
 
-            conn.executescript(
-                """
-                CREATE INDEX IF NOT EXISTS idx_trees_status ON trees(health_status);
-                CREATE INDEX IF NOT EXISTS idx_trees_zone ON trees(zone_name);
-                CREATE INDEX IF NOT EXISTS idx_trees_source ON trees(record_source);
-                CREATE INDEX IF NOT EXISTS idx_inspections_tree ON inspections(tree_id, inspection_date);
-                CREATE INDEX IF NOT EXISTS idx_reports_status ON citizen_reports(status);
-                CREATE INDEX IF NOT EXISTS idx_zones_prev_code ON planting_zones(previous_tree_code);
-                """
-            )
+        if conn.backend == "postgres":
+            for stmt in (
+                "ALTER TABLE trees ALTER COLUMN latitude DROP NOT NULL",
+                "ALTER TABLE trees ALTER COLUMN longitude DROP NOT NULL",
+            ):
+                try:
+                    conn.execute(stmt)
+                except Exception:
+                    pass
 
-        # Backfill updated_at for legacy rows where empty.
+        conn.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_trees_status ON trees(health_status);
+            CREATE INDEX IF NOT EXISTS idx_trees_zone ON trees(zone_name);
+            CREATE INDEX IF NOT EXISTS idx_trees_source ON trees(record_source);
+            CREATE INDEX IF NOT EXISTS idx_inspections_tree ON inspections(tree_id, inspection_date);
+            CREATE INDEX IF NOT EXISTS idx_photos_tree ON tree_photos(tree_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_reports_status ON citizen_reports(status);
+            CREATE INDEX IF NOT EXISTS idx_zones_prev_code ON planting_zones(previous_tree_code);
+            CREATE INDEX IF NOT EXISTS idx_zones_status ON planting_zones(plantation_status);
+            """
+        )
+
+        # Backfill derived fields safely for legacy rows.
         conn.execute(
             "UPDATE trees SET updated_at = created_at WHERE updated_at IS NULL OR updated_at = ''"
         )
-        # Mark any legacy BMS-T001..008 or TREE-001..008 sample_photos rows as 'sample'.
         conn.execute(
             "UPDATE trees SET record_source = 'sample' WHERE photo_path LIKE 'sample_photos/%'"
         )
+        conn.execute(
+            "UPDATE planting_zones SET plantation_status = 'Proposed' WHERE plantation_status IS NULL OR plantation_status = ''"
+        )
+        # Backfill last_inspection_date from inspections where empty.
+        missing_insp_trees = conn.execute(
+            "SELECT id FROM trees WHERE last_inspection_date IS NULL OR last_inspection_date = ''"
+        ).fetchall()
+        for row in missing_insp_trees:
+            tid = int(row["id"])
+            latest = conn.execute(
+                "SELECT inspection_date FROM inspections WHERE tree_id = ? ORDER BY inspection_date DESC, id DESC LIMIT 1",
+                (tid,),
+            ).fetchone()
+            if latest and latest["inspection_date"]:
+                conn.execute(
+                    "UPDATE trees SET last_inspection_date = ? WHERE id = ?",
+                    (latest["inspection_date"], tid),
+                )
+
+        # Backfill tree_photos once for any legacy tree that already has photo_path but no photo history row.
+        legacy_photo_trees = conn.execute(
+            "SELECT id, photo_path, created_by, created_at FROM trees WHERE photo_path IS NOT NULL AND photo_path != ''"
+        ).fetchall()
+        for row in legacy_photo_trees:
+            tid = int(row["id"])
+            existing_ph = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM tree_photos WHERE tree_id = ?", (tid,)
+            ).fetchone()
+            if existing_ph and int(existing_ph["cnt"]) == 0:
+                conn.execute(
+                    """
+                    INSERT INTO tree_photos (tree_id, inspection_id, photo_path, photo_type, caption, uploaded_by, created_at)
+                    VALUES (?, NULL, ?, 'full_tree', 'Initial photo migrated from record.', ?, ?)
+                    """,
+                    (tid, row["photo_path"], row["created_by"] or "", row["created_at"] or time.strftime("%Y-%m-%d %H:%M")),
+                )
+
+
+def inspect_table_counts(db_path: str, database_url: str | None = None) -> dict[str, int]:
+    """Return live row counts per table for the Transparency dashboard."""
+    tables = ["trees", "inspections", "tree_photos", "citizen_reports", "planting_zones", "users"]
+    counts: dict[str, int] = {}
+    with open_connection(db_path, database_url) as conn:
+        for tbl in tables:
+            row = conn.execute(f"SELECT COUNT(*) AS cnt FROM {tbl}").fetchone()
+            counts[tbl] = int(row["cnt"]) if row else 0
+    return counts
+
+
+def export_backup_payload(db_path: str, database_url: str | None = None) -> dict[str, Any]:
+    """Create a portable JSON snapshot of all inventory tables (excluding user secrets)."""
+    with open_connection(db_path, database_url) as conn:
+        return {
+            "schema_version": "3.0",
+            "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "tables": {
+                "trees": [dict(r) for r in conn.execute("SELECT * FROM trees ORDER BY id ASC").fetchall()],
+                "inspections": [dict(r) for r in conn.execute("SELECT * FROM inspections ORDER BY id ASC").fetchall()],
+                "tree_photos": [dict(r) for r in conn.execute("SELECT * FROM tree_photos ORDER BY id ASC").fetchall()],
+                "citizen_reports": [dict(r) for r in conn.execute("SELECT * FROM citizen_reports ORDER BY id ASC").fetchall()],
+                "planting_zones": [dict(r) for r in conn.execute("SELECT * FROM planting_zones ORDER BY id ASC").fetchall()],
+            },
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -419,14 +589,10 @@ def validate_original_image(file_storage: Any) -> tuple[bytes, str]:
     if not data:
         raise ValueError("Uploaded image file is empty.")
 
-    # Reset stream so callers can re-read if ever needed.
     try:
         file_storage.stream.seek(0)
     except Exception:
         pass
-
-    # Verify genuine image header & integrity with Pillow (without altering bytes!).
-    import io
 
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -450,10 +616,9 @@ def _upload_to_cloudinary(data: bytes, filename: str, tree_code: str = "") -> st
     api_secret = os.environ["CLOUDINARY_API_SECRET"].strip()
 
     timestamp = str(int(time.time()))
-    folder = "ecocanopy_trees"
+    folder = "bmsitm_trees"
     public_id = f"{tree_code.lower()}_{uuid.uuid4().hex[:8]}" if tree_code else f"tree_{uuid.uuid4().hex[:10]}"
 
-    # Cloudinary SHA-1 signature over sorted params
     sign_str = f"folder={folder}&public_id={public_id}&timestamp={timestamp}{api_secret}"
     signature = hashlib.sha1(sign_str.encode("utf-8")).hexdigest()
 

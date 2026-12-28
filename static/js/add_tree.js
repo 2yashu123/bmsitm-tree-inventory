@@ -1,4 +1,4 @@
-/* Add Tree Form: Click-on-Map Picker, Geolocation GPS, Photo Preview & Live CO2 */
+/* Add Tree Form: GPS Capture, Map Picker, Photo Preview & Live Ecological Metrics */
 
 (function () {
   "use strict";
@@ -10,6 +10,7 @@
     var gpsStatus = document.getElementById("gpsStatus");
     var girthInput = document.getElementById("girth_cm");
     var heightInput = document.getElementById("height_m");
+    var densityInput = document.getElementById("wood_density");
     var statusInput = document.getElementById("health_status");
     var lossBox = document.getElementById("addLossBox");
     var photoInput = document.getElementById("photo");
@@ -20,39 +21,43 @@
     function updateCo2Preview() {
       var m = window.ECOCANOPY.calculateMetrics(
         girthInput ? girthInput.value : 0,
-        heightInput ? heightInput.value : 0
+        heightInput ? heightInput.value : 0,
+        densityInput ? densityInput.value : 0.6,
+        statusInput ? statusInput.value : "Healthy"
       );
       var set = function (id, text) {
         var el = document.getElementById(id);
         if (el) el.textContent = text;
       };
-      set("prevCo2Kg", m.co2_sequestered_kg.toFixed(2) + " kg");
-      set("prevCo2Tons", m.co2_sequestered_tons.toFixed(4) + " tons CO2 eq.");
-      set("prevDbh", m.dbh_m.toFixed(4) + " m");
-      set("prevAgb", m.agb_kg.toFixed(2) + " kg");
-      set("prevBgb", m.bgb_kg.toFixed(2) + " kg");
-      set("prevBiomass", m.total_biomass_kg.toFixed(2) + " kg");
-      set("prevCarbon", m.carbon_stored_kg.toFixed(2) + " kg C");
+      set("prevCo2Kg", m.co2_stored_kg.toFixed(1) + " kg");
+      set("prevCo2Tons", m.co2_stored_tons.toFixed(4) + " tons CO₂e");
+      set("prevDbh", m.dbh_cm.toFixed(1) + " cm (" + m.dbh_m.toFixed(3) + " m)");
+      set("prevAgb", m.agb_kg.toFixed(1) + " kg");
+      set("prevBgb", m.bgb_kg.toFixed(1) + " kg");
+      set("prevBiomass", m.total_biomass_kg.toFixed(1) + " kg");
+      set("prevCarbon", m.carbon_stored_kg.toFixed(1) + " kg C");
+      set("prevAnnualCo2", m.annual_co2_kg.toFixed(1) + " kg/yr");
+      set("prevAnnualO2", m.annual_o2_kg.toFixed(1) + " kg/yr");
     }
 
     if (girthInput) girthInput.addEventListener("input", updateCo2Preview);
     if (heightInput) heightInput.addEventListener("input", updateCo2Preview);
+    if (statusInput) statusInput.addEventListener("change", updateCo2Preview);
     updateCo2Preview();
 
     function toggleLossBox() {
       if (!statusInput || !lossBox) return;
-      var isLost = statusInput.value === "No More (Removed/Fallen)";
+      var isLost = statusInput.value === "Lost / Removed" || statusInput.value === "No More (Removed/Fallen)";
       lossBox.classList.toggle("hidden", !isLost);
       var banner = document.getElementById("co2HighlightBox");
       var label = document.getElementById("prevCo2Label");
-      if (banner) banner.classList.toggle("is-lost", isLost);
+      if (banner) banner.classList.toggle("is-lost", isLost || statusInput.value === "Dry / Dead");
       if (label) {
         label.textContent = isLost
-          ? "Historical Carbon Lost (Auto-triggers Replanting)"
-          : "Estimated Active CO2 Sequestered";
+          ? "Historical Carbon Lost (Auto-triggers Replacement)"
+          : "Total CO₂e Stored (Standing Stock)";
       }
     }
-
     if (statusInput) {
       statusInput.addEventListener("change", toggleLossBox);
       toggleLossBox();
@@ -61,10 +66,7 @@
     if (photoInput && previewWrap && previewImg) {
       photoInput.addEventListener("change", function () {
         var file = photoInput.files && photoInput.files[0];
-        if (!file) {
-          previewWrap.classList.add("hidden");
-          return;
-        }
+        if (!file) { previewWrap.classList.add("hidden"); return; }
         var reader = new FileReader();
         reader.onload = function (ev) {
           previewImg.src = ev.target.result;
@@ -90,53 +92,35 @@
     if (pickerEl && typeof L !== "undefined") {
       var startLat = parseFloat(latInput && latInput.value) || window.ECOCANOPY.MAP_CENTER[0];
       var startLng = parseFloat(lngInput && lngInput.value) || window.ECOCANOPY.MAP_CENTER[1];
-
       var baseLayers = window.ECOCANOPY.createBaseLayers();
-      map = L.map("pickerMap", {
-        center: [startLat, startLng],
-        zoom: 16,
-        layers: [baseLayers["Street Map"]],
-      });
+      map = L.map("pickerMap", { center: [startLat, startLng], zoom: 16, layers: [baseLayers["Street Map"]] });
       L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
-
-      marker = L.marker([startLat, startLng], {
-        icon: window.ECOCANOPY.makePickerIcon(),
-        draggable: true,
-      }).addTo(map);
-
+      marker = L.marker([startLat, startLng], { icon: window.ECOCANOPY.makePickerIcon(), draggable: true }).addTo(map);
       marker.on("dragend", function () {
         var pos = marker.getLatLng();
         setCoords(pos.lat, pos.lng, false);
         if (gpsStatus) gpsStatus.textContent = "Pin dragged to " + pos.lat.toFixed(5) + ", " + pos.lng.toFixed(5);
       });
-
       map.on("click", function (ev) {
         setCoords(ev.latlng.lat, ev.latlng.lng, false);
-        if (gpsStatus) {
-          gpsStatus.textContent =
-            "Map spot selected: " + ev.latlng.lat.toFixed(5) + ", " + ev.latlng.lng.toFixed(5);
-        }
+        if (gpsStatus) gpsStatus.textContent = "Selected: " + ev.latlng.lat.toFixed(5) + ", " + ev.latlng.lng.toFixed(5);
       });
-
       [latInput, lngInput].forEach(function (inp) {
         if (!inp) return;
         inp.addEventListener("change", function () {
           var la = parseFloat(latInput.value);
           var ln = parseFloat(lngInput.value);
-          if (Number.isFinite(la) && Number.isFinite(ln)) {
-            setCoords(la, ln, true);
-          }
+          if (Number.isFinite(la) && Number.isFinite(ln)) setCoords(la, ln, true);
         });
       });
     } else if (pickerEl) {
-      pickerEl.innerHTML =
-        '<div class="map-fallback">Map tiles unavailable offline. Enter coordinates manually or use Auto-Capture GPS.</div>';
+      pickerEl.innerHTML = '<div class="map-fallback">Map tiles unavailable offline. Enter coordinates manually or use Capture GPS.</div>';
     }
 
     if (gpsBtn) {
       gpsBtn.addEventListener("click", function () {
         if (!navigator.geolocation) {
-          if (gpsStatus) gpsStatus.textContent = "Geolocation is not supported in this browser. Pick a spot on the map instead.";
+          if (gpsStatus) gpsStatus.textContent = "Geolocation not supported. Click the map instead.";
           return;
         }
         gpsBtn.disabled = true;
@@ -145,17 +129,11 @@
           function (pos) {
             gpsBtn.disabled = false;
             setCoords(pos.coords.latitude, pos.coords.longitude, true);
-            if (gpsStatus) {
-              gpsStatus.textContent =
-                "GPS captured (±" + Math.round(pos.coords.accuracy || 0) + " m accuracy).";
-            }
+            if (gpsStatus) gpsStatus.textContent = "GPS captured (±" + Math.round(pos.coords.accuracy || 0) + " m accuracy).";
           },
           function (err) {
             gpsBtn.disabled = false;
-            if (gpsStatus) {
-              gpsStatus.textContent =
-                "Unable to get GPS (" + (err.message || "permission denied") + "). Click the map to set coordinates.";
-            }
+            if (gpsStatus) gpsStatus.textContent = "GPS error (" + (err.message || "permission denied") + "). Click map to set exact spot.";
           },
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );

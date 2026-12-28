@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Batch Printable QR Tags — {{ APP_TITLE }}{% endblock %}
+
+{% block content %}
+<div class="card-header no-print section-gap" style="margin-bottom:1.1rem;">
+  <div>
+    <h1 class="card-title" style="font-size:1.5rem;">Batch Printable Campus QR Tags ({{ trees|length }})</h1>
+    <p class="card-subtitle">Weather-proof print grid ready for cutting and mounting on BMSIT&amp;M campus trees.</p>
+  </div>
+  <div class="flex-wrap">
+    <a class="btn btn-outline" href="{{ url_for('dashboard') }}">&larr; Dashboard</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print All Tags</button>
+  </div>
+</div>
+
+{% if trees %}
+  <div class="qr-batch-grid">
+    {% for t in trees %}
+      <div class="qr-batch-card">
+        <div style="font-size:0.65rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#059669;">BMSIT&amp;M Campus Tree</div>
+        <div class="code-pill" style="margin:0.25rem 0;font-size:0.78rem;">{{ t.tree_code }}</div>
+        {% if t.qr_exists %}<img src="{{ t.qr_url }}" alt="QR {{ t.tree_code }}">{% endif %}
+        <div style="font-weight:700;font-size:0.86rem;color:#0f3d2e;">{{ t.common_name }}</div>
+        <div style="font-style:italic;font-size:0.72rem;color:#4b6157;">{{ t.scientific_name }}</div>
+        {% if t.kannada_name %}<div style="font-size:0.72rem;color:#166549;">{{ t.kannada_name }}</div>{% endif %}
+        <div style="font-size:0.66rem;color:#6c8177;margin-top:0.2rem;">{{ t.zone_name }} &bull; {{ t.health_status }}</div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card empty-state">No trees registered yet.</div>
+{% endif %}
+{% endblock %}

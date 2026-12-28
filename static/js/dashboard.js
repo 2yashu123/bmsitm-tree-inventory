@@ -1,4 +1,4 @@
-/* Interactive Dashboard: Clickable Charts, Campus GIS Map & Selected Tree Detail Panel */
+/* Interactive Dashboard: 7 Clickable Charts, Campus GIS Map & Smart Filters */
 
 (function () {
   "use strict";
@@ -13,6 +13,7 @@
     var placeholder = document.body.getAttribute("data-placeholder-url") || "";
 
     var statusSelect = document.getElementById("filterStatus");
+    var speciesSelect = document.getElementById("filterSpecies");
     var categorySelect = document.getElementById("filterCategory");
     var zoneSelect = document.getElementById("filterZone");
     var sourceSelect = document.getElementById("filterSource");
@@ -31,6 +32,7 @@
 
     function getFilteredTrees() {
       var statusVal = statusSelect ? statusSelect.value : "All";
+      var spVal = speciesSelect ? speciesSelect.value : "All";
       var catVal = categorySelect ? categorySelect.value : "All";
       var zoneVal = zoneSelect ? zoneSelect.value : "All";
       var srcVal = sourceSelect ? sourceSelect.value : "All";
@@ -40,19 +42,15 @@
 
       return trees.filter(function (t) {
         if (statusVal !== "All" && t.health_status !== statusVal) return false;
-        if (catVal !== "All") {
-          if (catVal === "NativeGroup") {
-            if (t.species_category !== "Native" && t.species_category !== "Medicinal") return false;
-          } else if (t.species_category !== catVal) {
-            return false;
-          }
-        }
+        if (spVal !== "All" && t.short_name !== spVal) return false;
+        if (catVal !== "All" && t.species_category !== catVal) return false;
         if (zoneVal !== "All" && t.zone_name !== zoneVal) return false;
         if (srcVal !== "All" && t.record_source !== srcVal) return false;
         if (q) {
-          // Search strictly by Tree Name (common, scientific, Kannada) and Tree ID only.
           var hay = [
             t.tree_code, t.common_name, t.scientific_name, t.kannada_name,
+            t.family_name, t.zone_name, t.health_status, t.medicinal_uses,
+            t.environmental_benefits, t.ecological_uses,
           ].join(" ").toLowerCase();
           if (hay.indexOf(q) === -1) return false;
         }
@@ -62,6 +60,7 @@
 
     function showTreeInDetailPanel(t) {
       if (!detailPanel || !t) return;
+      detailPanel.dataset.userSelected = "1";
       var sCls = window.ECOCANOPY.statusClass(t.health_status);
       var srcBadge = t.is_sample
         ? '<span class="badge badge-sample">Sample Data</span>'
@@ -78,12 +77,12 @@
         '<div class="map-detail-kv">' +
         '<div class="map-detail-tile"><span>Category</span><strong>' + esc(t.species_category) + "</strong></div>" +
         '<div class="map-detail-tile"><span>Height / Girth</span><strong>' + Number(t.height_m).toFixed(1) + " m / " + Number(t.girth_cm).toFixed(0) + " cm</strong></div>" +
-        '<div class="map-detail-tile"><span>CO2 ' + (t.is_lost ? "Lost" : "Stored") + '</span><strong>' + Number(t.co2_kg).toFixed(1) + " kg</strong></div>" +
-        '<div class="map-detail-tile"><span>Registered</span><strong>' + esc((t.created_at || "").slice(0, 10) || "—") + "</strong></div>" +
+        '<div class="map-detail-tile"><span>CO₂e Stored</span><strong>' + Number(t.co2_kg).toFixed(0) + " kg</strong></div>" +
+        '<div class="map-detail-tile"><span>Est. Annual O₂</span><strong>' + Number(t.annual_o2_kg || 0).toFixed(1) + " kg/yr</strong></div>" +
         "</div>" +
-        '<div class="text-small"><strong>Location:</strong> ' + esc(t.zone_name) +
+        '<div class="text-small"><strong>Zone:</strong> ' + esc(t.zone_name) +
         "<br><strong>GPS:</strong> " + Number(t.latitude).toFixed(5) + ", " + Number(t.longitude).toFixed(5) + "</div>" +
-        '<div class="text-small text-muted">' + esc(t.ecological_uses || "") + "</div>" +
+        '<div class="text-small text-muted">' + esc((t.ecological_uses || "").slice(0, 140)) + "</div>" +
         '<div class="flex-wrap mt-1">' +
         '<a class="btn btn-primary btn-sm" style="flex:1;" href="' + esc(t.profile_url) + '">Full Profile</a>' +
         '<a class="btn btn-blue btn-sm" style="flex:1;" target="_blank" rel="noopener" href="' + esc(t.navigate_url) + '">Navigate &nearr;</a>' +
@@ -108,6 +107,7 @@
       if (!chartFilterBar || !chartFilterText) return;
       var parts = [];
       if (statusSelect && statusSelect.value !== "All") parts.push("Status: " + statusSelect.value);
+      if (speciesSelect && speciesSelect.value !== "All") parts.push("Species: " + speciesSelect.value);
       if (categorySelect && categorySelect.value !== "All") parts.push("Category: " + categorySelect.value);
       if (zoneSelect && zoneSelect.value !== "All") parts.push("Zone: " + zoneSelect.value);
       if (sourceSelect && sourceSelect.value !== "All") parts.push("Source: " + sourceSelect.value);
@@ -128,6 +128,7 @@
       var statusVal = statusSelect ? statusSelect.value : "All";
       var catVal = categorySelect ? categorySelect.value : "All";
       var zoneVal = zoneSelect ? zoneSelect.value : "All";
+      var spVal = speciesSelect ? speciesSelect.value : "All";
       var q = (searchInput ? searchInput.value : "").trim().toLowerCase();
 
       var bounds = [];
@@ -147,11 +148,10 @@
             '<span class="code-pill">' + esc(t.tree_code) + "</span>" +
             '<span class="badge badge-' + sCls + '">' + esc(t.health_status) + "</span></div>" +
             "<h4>" + esc(t.common_name) + "</h4>" +
-            '<p><em>' + esc(t.scientific_name) + "</em>" + (t.kannada_name ? " • " + esc(t.kannada_name) : "") + "</p>" +
+            "<p><em>" + esc(t.scientific_name) + "</em>" + (t.kannada_name ? " • " + esc(t.kannada_name) : "") + "</p>" +
             '<img class="map-popup-img" src="' + esc(t.photo_url || placeholder) + '" alt="' + esc(t.common_name) + '" loading="lazy">' +
             "<p><strong>Zone:</strong> " + esc(t.zone_name) + " (" + esc(srcTag) + ")</p>" +
-            "<p><strong>Size:</strong> " + Number(t.height_m).toFixed(1) + " m ht &bull; " + Number(t.girth_cm).toFixed(0) + " cm girth</p>" +
-            "<p><strong>CO2 " + (t.is_lost ? "Lost" : "Stored") + ":</strong> " + Number(t.co2_kg).toFixed(1) + " kg</p>" +
+            "<p><strong>CO₂e Stored:</strong> " + Number(t.co2_kg).toFixed(0) + " kg &bull; <strong>Est. Annual:</strong> " + Number(t.annual_co2_kg || 0).toFixed(1) + " kg/yr</p>" +
             '<div class="flex-wrap" style="margin-top:8px;">' +
             '<a class="btn btn-primary btn-sm" style="flex:1;color:#fff;" href="' + esc(t.profile_url) + '">Profile &amp; QR</a>' +
             '<a class="btn btn-blue btn-sm" style="flex:1;color:#fff;" target="_blank" rel="noopener" href="' + esc(t.navigate_url) + '">Navigate &nearr;</a>' +
@@ -164,20 +164,20 @@
 
         if (statusVal === "All" || statusVal === "Replanting Zones") {
           zones.forEach(function (z) {
-            if (catVal !== "All" && statusVal === "All") return;
+            if ((catVal !== "All" || spVal !== "All") && statusVal === "All") return;
             if (zoneVal !== "All" && z.zone_name !== zoneVal) return;
             if (q) {
-              // When searching by Tree Name or Tree ID, only match replanting zones tied to that previous Tree ID.
-              var prevId = String(z.previous_tree_code || "").toLowerCase();
-              if (!prevId || prevId.indexOf(q) === -1) return;
+              var zHay = [z.zone_name, z.previous_tree_code, z.selected_species, z.recommended_species].join(" ").toLowerCase();
+              if (zHay.indexOf(q) === -1) return;
             }
             var zm = L.marker([z.latitude, z.longitude], { icon: window.ECOCANOPY.makeZoneIcon() });
             zm.bindPopup(
               '<div class="map-popup">' +
-              '<span class="badge badge-zone">Plantation Zone</span> ' +
-              '<span class="badge ' + (z.priority === "High" ? "badge-high" : "badge-medium") + '">' + esc(z.priority) + " Priority</span>" +
+              '<span class="badge badge-zone">' + esc(z.plantation_status || "Proposed") + "</span> " +
+              '<span class="badge badge-' + String(z.priority || "medium").toLowerCase() + '">' + esc(z.priority) + " Priority</span>" +
               "<h4>" + esc(z.zone_name) + "</h4>" +
               "<p><strong>Micro-Env:</strong> " + esc(z.micro_environment) + "</p>" +
+              (z.selected_species ? "<p><strong>Selected:</strong> <em>" + esc(z.selected_species) + "</em></p>" : "") +
               '<div class="map-popup-species">' + esc(z.recommended_species) + "</div>" +
               '<a class="btn btn-blue btn-sm" style="width:100%;color:#fff;" href="' + esc(z.planner_url) + '">Open Planner</a></div>'
             );
@@ -206,6 +206,7 @@
 
     function resetAllFilters() {
       if (statusSelect) statusSelect.value = "All";
+      if (speciesSelect) speciesSelect.value = "All";
       if (categorySelect) categorySelect.value = "All";
       if (zoneSelect) zoneSelect.value = "All";
       if (sourceSelect) sourceSelect.value = "All";
@@ -226,7 +227,7 @@
       mapEl.innerHTML = '<div class="map-fallback"><strong>Interactive Map Offline</strong><br>Connect to the internet to load map tiles.</div>';
     }
 
-    [statusSelect, categorySelect, zoneSelect, sourceSelect].forEach(function (el) {
+    [statusSelect, speciesSelect, categorySelect, zoneSelect, sourceSelect].forEach(function (el) {
       if (el) el.addEventListener("change", function () { renderAll(false); });
     });
     if (searchInput) searchInput.addEventListener("input", function () { renderAll(false); });
@@ -237,10 +238,11 @@
     renderAll(true);
 
     // -----------------------------------------------------------------------
-    // Interactive Clickable Charts (Chart.js)
+    // 7 Interactive Clickable Charts (Chart.js)
     // -----------------------------------------------------------------------
     function applyChartFilter(opts) {
       if (opts.status && statusSelect) statusSelect.value = opts.status;
+      if (opts.species && speciesSelect) speciesSelect.value = opts.species;
       if (opts.category && categorySelect) categorySelect.value = opts.category;
       if (opts.zone && zoneSelect) zoneSelect.value = opts.zone;
       if (opts.search !== undefined && searchInput) searchInput.value = opts.search;
@@ -250,39 +252,23 @@
     }
 
     if (typeof Chart !== "undefined") {
-      // 1. Native vs Exotic / Category Doughnut
-      var catCanvas = document.getElementById("speciesChart");
-      var sc = summary.species_counts || {};
-      var catLabels = Object.keys(sc);
-      var catVals = catLabels.map(function (k) { return sc[k] || 0; });
-      if (catCanvas && catVals.reduce(function (a, b) { return a + b; }, 0) > 0) {
-        new Chart(catCanvas.getContext("2d"), {
-          type: "doughnut",
-          data: {
-            labels: catLabels,
-            datasets: [{
-              data: catVals,
-              backgroundColor: ["#0f3d2e", "#f59e0b", "#10b981", "#0f766e"],
-              borderColor: "#ffffff",
-              borderWidth: 3,
-              hoverOffset: 8,
-            }],
-          },
+      // 1. Species distribution (horizontal bar)
+      var swCanvas = document.getElementById("speciesWiseChart");
+      var swData = summary.species_wise_chart || { labels: [], values: [] };
+      if (swCanvas && (swData.values || []).reduce(function (a, b) { return a + b; }, 0) > 0) {
+        new Chart(swCanvas.getContext("2d"), {
+          type: "bar",
+          data: { labels: swData.labels, datasets: [{ label: "Trees", data: swData.values, backgroundColor: "#166549", borderRadius: 6 }] },
           options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: "60%",
-            onClick: function (_evt, elements) {
-              if (!elements.length) return;
-              var label = catLabels[elements[0].index];
-              applyChartFilter({ category: label });
-            },
-            plugins: { legend: { position: "bottom", labels: { padding: 12, font: { size: 12, weight: "600" } } } },
+            indexAxis: "y", responsive: true, maintainAspectRatio: false,
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ species: swData.labels[el[0].index] }); },
+            plugins: { legend: { display: false } },
+            scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, y: { grid: { display: false } } },
           },
         });
       }
 
-      // 2. Health Status Bar
+      // 2. Tree health distribution (all 5 categories)
       var hCanvas = document.getElementById("healthChart");
       var hData = summary.health_chart || { labels: [], values: [] };
       if (hCanvas && (hData.values || []).reduce(function (a, b) { return a + b; }, 0) > 0) {
@@ -290,83 +276,129 @@
           type: "bar",
           data: {
             labels: hData.labels,
-            datasets: [{
-              label: "Trees",
-              data: hData.values,
-              backgroundColor: ["#10b981", "#f59e0b", "#dc2626", "#1f2937"],
-              borderRadius: 8,
-              maxBarThickness: 54,
-            }],
+            datasets: [{ label: "Trees", data: hData.values, backgroundColor: ["#10b981", "#f59e0b", "#dc2626", "#78350f", "#1f2937"], borderRadius: 8, maxBarThickness: 48 }],
           },
           options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            onClick: function (_evt, elements) {
-              if (!elements.length) return;
-              var lbl = hData.labels[elements[0].index];
-              applyChartFilter({ status: lbl });
-            },
+            responsive: true, maintainAspectRatio: false,
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ status: hData.labels[el[0].index] }); },
             plugins: { legend: { display: false } },
             scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, x: { grid: { display: false } } },
           },
         });
       }
 
-      // 3. Species-wise Distribution Horizontal Bar
-      var swCanvas = document.getElementById("speciesWiseChart");
-      var swData = summary.species_wise_chart || { labels: [], values: [] };
-      if (swCanvas && (swData.values || []).reduce(function (a, b) { return a + b; }, 0) > 0) {
-        new Chart(swCanvas.getContext("2d"), {
-          type: "bar",
-          data: {
-            labels: swData.labels,
-            datasets: [{
-              label: "Trees",
-              data: swData.values,
-              backgroundColor: "#166549",
-              borderRadius: 6,
-            }],
-          },
+      // 3. Native vs Exotic doughnut
+      var catCanvas = document.getElementById("speciesChart");
+      var sc = summary.native_vs_exotic || {};
+      var catLabels = Object.keys(sc);
+      var catVals = catLabels.map(function (k) { return sc[k] || 0; });
+      if (catCanvas && catVals.reduce(function (a, b) { return a + b; }, 0) > 0) {
+        new Chart(catCanvas.getContext("2d"), {
+          type: "doughnut",
+          data: { labels: catLabels, datasets: [{ data: catVals, backgroundColor: ["#0f3d2e", "#f59e0b"], borderColor: "#ffffff", borderWidth: 3, hoverOffset: 8 }] },
           options: {
-            indexAxis: "y",
-            responsive: true,
-            maintainAspectRatio: false,
-            onClick: function (_evt, elements) {
-              if (!elements.length) return;
-              var lbl = swData.labels[elements[0].index];
-              applyChartFilter({ search: lbl });
-            },
-            plugins: { legend: { display: false } },
-            scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, y: { grid: { display: false } } },
+            responsive: true, maintainAspectRatio: false, cutout: "60%",
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ category: catLabels[el[0].index] }); },
+            plugins: { legend: { position: "bottom", labels: { padding: 12, font: { size: 12, weight: "600" } } } },
           },
         });
       }
 
-      // 4. Campus Zone-wise Distribution Bar
+      // 4. Campus zone-wise tree distribution
       var zCanvas = document.getElementById("zoneChart");
       var zData = summary.zone_chart || { labels: [], values: [] };
       if (zCanvas && (zData.values || []).reduce(function (a, b) { return a + b; }, 0) > 0) {
         new Chart(zCanvas.getContext("2d"), {
           type: "bar",
+          data: { labels: zData.labels, datasets: [{ label: "Trees", data: zData.values, backgroundColor: "#2563eb", borderRadius: 7, maxBarThickness: 48 }] },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ zone: zData.labels[el[0].index] }); },
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, x: { grid: { display: false } } },
+          },
+        });
+      }
+
+      // 5. CO2e Stored by Species
+      var c2Canvas = document.getElementById("co2SpeciesChart");
+      var c2Data = summary.co2_by_species_chart || { labels: [], values: [], annual_values: [] };
+      if (c2Canvas && (c2Data.values || []).reduce(function (a, b) { return a + b; }, 0) > 0) {
+        new Chart(c2Canvas.getContext("2d"), {
+          type: "bar",
           data: {
-            labels: zData.labels,
-            datasets: [{
-              label: "Trees",
-              data: zData.values,
-              backgroundColor: "#2563eb",
-              borderRadius: 7,
-              maxBarThickness: 52,
-            }],
+            labels: c2Data.labels,
+            datasets: [{ label: "CO₂e Stored (kg)", data: c2Data.values, backgroundColor: "#059669", borderRadius: 6 }],
           },
           options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            onClick: function (_evt, elements) {
-              if (!elements.length) return;
-              var lbl = zData.labels[elements[0].index];
-              applyChartFilter({ zone: lbl });
+            indexAxis: "y", responsive: true, maintainAspectRatio: false,
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ species: c2Data.labels[el[0].index] }); },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  afterLabel: function (ctx) {
+                    var ann = (c2Data.annual_values || [])[ctx.dataIndex] || 0;
+                    return "Est. annual uptake: " + ann + " kg CO₂/yr";
+                  },
+                },
+              },
             },
-            plugins: { legend: { display: false } },
+            scales: { x: { beginAtZero: true, grid: { color: "#e6eee9" } }, y: { grid: { display: false } } },
+          },
+        });
+      }
+
+      // 6. Health Changes Over Time (stacked monthly inspection counts)
+      var htCanvas = document.getElementById("healthTimeChart");
+      var htData = summary.health_over_time_chart || { labels: [], series: {} };
+      if (htCanvas && (htData.labels || []).length > 0) {
+        var seriesColors = {
+          "Healthy": "#10b981",
+          "Needs Attention": "#f59e0b",
+          "Critical": "#dc2626",
+          "Dry / Dead": "#78350f",
+          "Lost / Removed": "#1f2937",
+        };
+        var datasets = Object.keys(seriesColors).map(function (st) {
+          return {
+            label: st,
+            data: (htData.series && htData.series[st]) ? htData.series[st] : [],
+            backgroundColor: seriesColors[st],
+            borderColor: seriesColors[st],
+            tension: 0.25,
+            fill: false,
+          };
+        });
+        new Chart(htCanvas.getContext("2d"), {
+          type: "line",
+          data: { labels: htData.labels, datasets: datasets },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, x: { grid: { display: false } } },
+          },
+        });
+      }
+
+      // 7. Tree Loss & Replanting Statistics per Campus Zone
+      var lrCanvas = document.getElementById("lossReplantChart");
+      var lrData = summary.loss_and_replanting_chart || { labels: [], lost: [], proposed: [], planted: [] };
+      if (lrCanvas && (lrData.labels || []).length > 0) {
+        new Chart(lrCanvas.getContext("2d"), {
+          type: "bar",
+          data: {
+            labels: lrData.labels,
+            datasets: [
+              { label: "Lost / Dry Trees", data: lrData.lost, backgroundColor: "#1f2937", borderRadius: 5 },
+              { label: "Proposed Replantings", data: lrData.proposed, backgroundColor: "#2563eb", borderRadius: 5 },
+              { label: "Planted / Monitoring", data: lrData.planted, backgroundColor: "#10b981", borderRadius: 5 },
+            ],
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            onClick: function (_evt, el) { if (el.length) applyChartFilter({ zone: lrData.labels[el[0].index] }); },
+            plugins: { legend: { position: "bottom" } },
             scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#e6eee9" } }, x: { grid: { display: false } } },
           },
         });

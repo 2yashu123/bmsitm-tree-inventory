@@ -1,254 +1,123 @@
 {% extends "base.html" %}
-{% block title %}Reports &amp; Export — {{ APP_TITLE }}{% endblock %}
+{% block title %}Reports &amp; Export (PDF / Excel / CSV) — {{ APP_TITLE }}{% endblock %}
 
 {% block content %}
-<!-- Print-Only Formal Header -->
 <div class="print-only" style="border-bottom:3px solid #0f3d2e;padding-bottom:8pt;margin-bottom:12pt;">
-  <h1 style="margin:0;color:#0f3d2e;font-size:18pt;">EcoCanopy &mdash; Urban Tree Health Inventory &amp; Green Audit Report</h1>
-  <p style="margin:4pt 0 0;font-size:9.5pt;color:#444;">
-    Bengaluru Urban Green Atlas (Cubbon Park / MG Road Area, {{ MAP_CENTER_LAT }}&deg;N, {{ MAP_CENTER_LNG }}&deg;E) &bull; Generated: {{ generated_on }}
-  </p>
+  <h1 style="margin:0;color:#0f3d2e;font-size:18pt;">BMSIT&amp;M Campus Tree Inventory &amp; Environmental Audit Report</h1>
+  <p style="margin:4pt 0 0;font-size:9.5pt;color:#444;">Yelahanka, Bengaluru ({{ MAP_CENTER_LAT }}&deg;N, {{ MAP_CENTER_LNG }}&deg;E) &bull; Generated: {{ generated_on }}</p>
 </div>
 
-<div class="card-header section-gap no-print" style="margin-bottom:1.15rem;">
+<div class="card-header section-gap no-print" style="margin-bottom:1.1rem;">
   <div>
-    <h1 class="card-title" style="font-size:1.55rem;">Reports, Audit Logs &amp; CSV/Excel Export</h1>
-    <p class="card-subtitle">Filter inventory records, export UTF-8 Excel-compatible CSVs (local scripts preserved), or print the SDG-aligned urban canopy audit.</p>
+    <h1 class="card-title" style="font-size:1.55rem;">Reports &amp; Multi-Format Data Export</h1>
+    <p class="card-subtitle">All 9 campus reports export directly to <strong>PDF</strong> (with real embedded tree photos where relevant), <strong>Excel (.xlsx)</strong>, and <strong>CSV (UTF-8 BOM)</strong>.</p>
   </div>
-  <div class="flex-wrap">
-    <button type="button" class="btn btn-primary" onclick="window.print()">Print Urban Audit Report</button>
-    <a class="btn btn-emerald" href="{{ url_for('export_trees_csv', category=filters.category, status=filters.status, zone=filters.zone, source=filters.source, q=filters.q) }}">Export Filtered Trees CSV</a>
-    <a class="btn btn-outline" href="{{ url_for('export_lost_csv') }}">Lost Trees CSV</a>
-    <a class="btn btn-outline" href="{{ url_for('export_replanting_csv') }}">Replanting Plan CSV</a>
-  </div>
+  <button type="button" class="btn btn-primary" onclick="window.print()">Print Audit View</button>
 </div>
 
-<!-- SDG 11, 13, 15 Alignment Banner -->
+<!-- SDG 11, 13, 15 Summary -->
 <section class="sdg-grid section-gap">
   <div class="sdg-card sdg-11">
     <div class="sdg-num">UN SDG 11</div>
-    <h4>Sustainable Cities &amp; Communities</h4>
-    <p>{{ summary.active_trees }} active geotagged trees and {{ summary.pending_replanting_zones }} planned replanting zones strengthen urban resilience against heat &amp; PM2.5 dust.</p>
+    <h4>Sustainable Campus &amp; Cities</h4>
+    <p>{{ summary.active_trees }} living geotagged trees and {{ summary.pending_replanting_zones }} pending replanting locations strengthen resilience against heat &amp; PM2.5 dust.</p>
   </div>
   <div class="sdg-card sdg-13">
     <div class="sdg-num">UN SDG 13</div>
     <h4>Climate Action</h4>
-    <p>{{ summary.active_co2_tons|num(3) }} metric tons active CO2 sequestered ({{ summary.active_carbon_kg|num(0) }} kg C); {{ summary.lost_co2_kg|num(1) }} kg CO2 tracked separately as historical loss.</p>
+    <p>{{ summary.active_co2_tons|num(3) }} t CO₂e stored; est. {{ summary.annual_co2_kg|num(1) }} kg CO₂/yr &amp; {{ summary.annual_o2_kg|num(1) }} kg O₂/yr. Lost carbon: {{ summary.lost_co2_kg|num(1) }} kg.</p>
   </div>
   <div class="sdg-card sdg-15">
     <div class="sdg-num">UN SDG 15</div>
     <h4>Life on Land</h4>
-    <p>{{ summary.native_pct|num(1) }}% Native &amp; Medicinal species share; every removed tree automatically queues a Deccan Plateau native replacement.</p>
+    <p>{{ summary.native_pct|num(1) }}% native species share across {{ summary.total_species }} species and {{ summary.campus_zones_count }} campus zones.</p>
   </div>
 </section>
 
 <!-- Filter Controls -->
 <section class="card section-gap no-print">
-  <form method="get" action="{{ url_for('reports') }}" class="flex-wrap" style="align-items:flex-end;gap:0.8rem;">
-    <div class="filter-field">
-      <label for="rep_category">Species Category</label>
-      <select id="rep_category" name="category" class="form-select">
-        <option value="All" {% if filters.category == 'All' %}selected{% endif %}>All Categories</option>
-        {% for cat in SPECIES_CATEGORIES %}
-          <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="filter-field">
-      <label for="rep_status">Health Status</label>
-      <select id="rep_status" name="status" class="form-select">
-        <option value="All" {% if filters.status == 'All' %}selected{% endif %}>All Statuses</option>
-        {% for s in HEALTH_STATUSES %}
-          <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s }}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="filter-field">
-      <label for="rep_zone">Urban Zone</label>
-      <select id="rep_zone" name="zone" class="form-select">
-        <option value="All" {% if filters.zone == 'All' %}selected{% endif %}>All Zones</option>
-        {% for z in available_zones %}
-          <option value="{{ z }}" {% if filters.zone == z %}selected{% endif %}>{{ z }}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="filter-field">
-      <label for="rep_source">Record Source</label>
-      <select id="rep_source" name="source" class="form-select">
-        <option value="All" {% if filters.source == 'All' %}selected{% endif %}>All Sources</option>
-        <option value="verified" {% if filters.source == 'verified' %}selected{% endif %}>Verified Field</option>
-        <option value="sample" {% if filters.source == 'sample' %}selected{% endif %}>Sample Data</option>
-      </select>
-    </div>
-
-    <div class="filter-field grow">
-      <label for="rep_q">Search by Tree Name or Tree ID</label>
-      <input type="search" id="rep_q" name="q" class="form-control" value="{{ filters.q }}" placeholder="e.g., Peepal, Neem, or TREE-001">
-    </div>
-
-    <button type="submit" class="btn btn-primary">Apply Filters</button>
+  <form method="get" action="{{ url_for('reports') }}" class="flex-wrap" style="align-items:flex-end;gap:0.75rem;">
+    <div class="filter-field"><label for="rep_category">Category</label><select id="rep_category" name="category" class="form-select"><option value="All">All</option>{% for cat in SPECIES_CATEGORIES %}<option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>{% endfor %}</select></div>
+    <div class="filter-field"><label for="rep_status">Health Status</label><select id="rep_status" name="status" class="form-select"><option value="All">All</option>{% for s in HEALTH_STATUSES %}<option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+    <div class="filter-field"><label for="rep_zone">Campus Zone</label><select id="rep_zone" name="zone" class="form-select"><option value="All">All Zones</option>{% for z in available_zones %}<option value="{{ z }}" {% if filters.zone == z %}selected{% endif %}>{{ z }}</option>{% endfor %}</select></div>
+    <div class="filter-field"><label for="rep_source">Source</label><select id="rep_source" name="source" class="form-select"><option value="All">All</option><option value="verified" {% if filters.source == 'verified' %}selected{% endif %}>Verified Field</option><option value="sample" {% if filters.source == 'sample' %}selected{% endif %}>Sample Data</option></select></div>
+    <div class="filter-field grow"><label for="rep_q">Smart Filter</label><input type="search" id="rep_q" name="q" class="form-control" value="{{ filters.q }}" placeholder="Name, ID, diabetes, shade..."></div>
+    <button type="submit" class="btn btn-primary">Apply</button>
     <a class="btn btn-outline" href="{{ url_for('reports') }}">Reset</a>
   </form>
 </section>
 
-<!-- 1. Full Filtered Tree Inventory Table -->
-<section class="card section-gap">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">1. Full Urban Tree Inventory ({{ filtered_trees|length }} matching)</h2>
-      <p class="card-subtitle">Complete botanical, measurement, biomass, and CO2 sequestration ledger.</p>
-    </div>
+<!-- 9 Report Export Center -->
+<section class="card section-gap no-print">
+  <h2 class="card-title mb-1">Download Any of the 9 Reports</h2>
+  <p class="card-subtitle mb-2">PDFs for Inventory, Health, and Lost Trees embed real original tree photographs automatically.</p>
+  <div class="report-export-grid">
+    {% for rkey, rtitle in REPORT_TITLES.items() %}
+      <div class="report-export-card">
+        <div class="report-export-title">{{ rtitle }}</div>
+        {% if rkey in ('inventory', 'health', 'lost') %}
+          <span class="badge badge-verified" style="font-size:0.65rem;align-self:flex-start;">Includes Photos in PDF</span>
+        {% endif %}
+        <div class="flex-wrap mt-1" style="gap:0.35rem;">
+          <a class="btn btn-primary btn-sm" href="{{ url_for('export_report_unified', report_type=rkey, fmt='pdf', category=filters.category, status=filters.status, zone=filters.zone, source=filters.source, q=filters.q) }}">PDF</a>
+          <a class="btn btn-emerald btn-sm" href="{{ url_for('export_report_unified', report_type=rkey, fmt='xlsx', category=filters.category, status=filters.status, zone=filters.zone, source=filters.source, q=filters.q) }}">Excel</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('export_report_unified', report_type=rkey, fmt='csv', category=filters.category, status=filters.status, zone=filters.zone, source=filters.source, q=filters.q) }}">CSV</a>
+        </div>
+      </div>
+    {% endfor %}
   </div>
+</section>
+
+<!-- Preview Table: Inventory -->
+<section class="card section-gap">
+  <h2 class="card-title mb-1">Inventory Preview ({{ filtered_trees|length }} matching)</h2>
   {% if filtered_trees %}
     <div class="table-wrap">
       <table class="data-table">
-        <thead>
-          <tr>
-            <th>Code</th>
-            <th>Common / Scientific / Local</th>
-            <th>Category</th>
-            <th>Zone &amp; Micro-Env</th>
-            <th>Girth / Ht</th>
-            <th>Health Status</th>
-            <th>Biomass (kg)</th>
-            <th>CO2 (kg)</th>
-          </tr>
-        </thead>
+        <thead><tr><th>ID</th><th>Common / Scientific / Kannada</th><th>Zone</th><th>Health</th><th>Girth / Ht</th><th>CO₂e Stored</th><th>Annual CO₂ / O₂ (Est.)</th></tr></thead>
         <tbody>
           {% for t in filtered_trees %}
             <tr class="{% if t.is_lost %}row-lost{% endif %}">
               <td><a class="code-pill" href="{{ url_for('tree_profile', tree_id=t.id) }}">{{ t.tree_code }}</a></td>
-              <td>
-                <strong>{{ t.common_name }}</strong>
-                <div class="text-small text-muted"><em>{{ t.scientific_name }}</em></div>
-                {% if t.kannada_name %}<div class="text-small text-muted">{{ t.kannada_name }}</div>{% endif %}
-              </td>
-              <td>{{ t.species_category }}</td>
-              <td>
-                <strong>{{ t.zone_name }}</strong>
-                <div class="text-small text-muted">{{ t.micro_environment }}</div>
-              </td>
-              <td>{{ t.girth_cm|num(1) }} cm<br><span class="text-small text-muted">{{ t.height_m|num(1) }} m</span></td>
+              <td><strong>{{ t.common_name }}</strong><div class="text-small text-muted"><em>{{ t.scientific_name }}</em>{% if t.kannada_name %} &bull; {{ t.kannada_name }}{% endif %}</div></td>
+              <td>{{ t.zone_name }}</td>
               <td><span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span></td>
-              <td>{{ t.metrics.total_biomass_kg|num(1) }}</td>
-              <td>
-                {% if t.is_lost %}
-                  <strong style="color:#991b1b;">{{ t.metrics.co2_sequestered_kg|num(1) }}</strong>
-                  <div class="text-small text-muted">Lost</div>
-                {% else %}
-                  <strong>{{ t.metrics.co2_sequestered_kg|num(1) }}</strong>
-                {% endif %}
-              </td>
+              <td class="text-small">{{ t.girth_cm|num(1) }} cm / {{ t.height_m|num(1) }} m</td>
+              <td><strong>{{ t.metrics.co2_stored_kg|num(1) }} kg</strong></td>
+              <td class="text-small">{{ t.metrics.annual_co2_kg|num(1) }} / {{ t.metrics.annual_o2_kg|num(1) }} kg/yr</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-  {% else %}
-    <div class="empty-state">
-      <p class="mb-0">No tree records match the selected filters.</p>
-    </div>
-  {% endif %}
+  {% else %}<div class="empty-state">No records match the selected filters.</div>{% endif %}
 </section>
 
-<!-- 2. Lost Trees Audit Log -->
+<!-- Preview: Recent Inspections -->
 <section class="card section-gap">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">2. Lost Trees Audit Log (&ldquo;No More&rdquo; — {{ lost_trees|length }})</h2>
-      <p class="card-subtitle">Total historical CO2 lost: <strong>{{ summary.lost_co2_kg|num(2) }} kg CO2</strong> ({{ summary.lost_carbon_kg|num(2) }} kg Carbon).</p>
-    </div>
-  </div>
-  {% if lost_trees %}
+  <h2 class="card-title mb-1">Recent Inspection History ({{ inspections|length }})</h2>
+  {% if inspections %}
     <div class="table-wrap">
       <table class="data-table">
-        <thead>
-          <tr>
-            <th>Code</th>
-            <th>Tree Species</th>
-            <th>Zone</th>
-            <th>Loss Reason</th>
-            <th>Loss Date</th>
-            <th>GPS Coordinates</th>
-            <th>CO2 Lost (kg)</th>
-          </tr>
-        </thead>
+        <thead><tr><th>Date</th><th>Tree</th><th>Status</th><th>Girth</th><th>Conditions / Notes</th></tr></thead>
         <tbody>
-          {% for lt in lost_trees %}
-            <tr class="row-lost">
-              <td><a class="code-pill" href="{{ url_for('tree_profile', tree_id=lt.id) }}">{{ lt.tree_code }}</a></td>
-              <td><strong>{{ lt.common_name }}</strong><div class="text-small text-muted"><em>{{ lt.scientific_name }}</em></div></td>
-              <td>{{ lt.zone_name }}</td>
-              <td>{{ lt.loss_reason or '—' }}</td>
-              <td>{{ lt.loss_date or '—' }}</td>
-              <td class="text-small">{{ lt.latitude|num(5) }}, {{ lt.longitude|num(5) }}</td>
-              <td><strong style="color:#991b1b;">{{ lt.metrics.co2_sequestered_kg|num(2) }}</strong></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <div class="empty-state">
-      <p class="mb-0">No trees have been marked as removed or fallen.</p>
-    </div>
-  {% endif %}
-</section>
-
-<!-- 3. Recommended Replanting & Plantation Plan -->
-<section class="card">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">3. Recommended Replanting &amp; Plantation List ({{ planting_zones|length }})</h2>
-      <p class="card-subtitle">Site-tailored Bengaluru / Deccan Plateau native species queue for urban green-cover recovery.</p>
-    </div>
-  </div>
-  {% if planting_zones %}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Zone Name</th>
-            <th>Origin / Replaced Tree</th>
-            <th>Priority</th>
-            <th>Micro-Env &amp; Air Context</th>
-            <th>Recommended Native Species</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for z in planting_zones %}
+          {% for ins in inspections[:15] %}
             <tr>
-              <td>
-                <strong>{{ z.zone_name }}</strong>
-                <div class="text-small text-muted">{{ z.latitude|num(5) }}, {{ z.longitude|num(5) }}</div>
-              </td>
-              <td>
-                {{ z.origin_type }}
-                {% if z.previous_tree_code %}
-                  <div class="text-small text-muted">Replaces {{ z.previous_tree_code }}</div>
-                {% endif %}
-              </td>
-              <td><span class="badge {{ 'badge-high' if z.priority == 'High' else 'badge-medium' }}">{{ z.priority }}</span></td>
-              <td class="text-small"><strong>{{ z.micro_environment }}</strong><br>{{ z.air_quality_context }}</td>
-              <td class="text-small">{{ z.recommended_species }}</td>
+              <td>{{ ins.inspection_date }}</td>
+              <td><strong>{{ ins.tree_code }}</strong> ({{ ins.common_name }})</td>
+              <td><span class="badge badge-{{ ins.health_status|status_slug }}">{{ ins.health_status }}</span></td>
+              <td>{{ ins.girth_cm|num(1) }} cm</td>
+              <td class="text-small">{{ ins.notes or '—' }}</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-  {% else %}
-    <div class="empty-state">
-      <p class="mb-0">No replanting zones are currently queued.</p>
-    </div>
-  {% endif %}
+  {% else %}<div class="empty-state">No inspections recorded yet.</div>{% endif %}
 </section>
 
-<!-- Print-only Signature Footer -->
 <div class="print-signatures">
-  <div>Prepared by: ___________________________<br>Urban Forestry / Sustainability Coordinator</div>
-  <div>Verified by: ___________________________<br>Parks &amp; Green Cover Office, EcoCanopy</div>
+  <div>Prepared by: ___________________________<br>Campus Sustainability / EVS Team</div>
+  <div>Verified by: ___________________________<br>BMSIT&amp;M Green Campus Office</div>
 </div>
 {% endblock %}

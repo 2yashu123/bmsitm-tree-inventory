@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Dashboard &amp; GIS Map — {{ APP_TITLE }}{% endblock %}
+{% block title %}Dashboard &amp; Campus GIS Map — {{ APP_TITLE }}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
@@ -8,15 +8,16 @@
 {% block content %}
 <section class="hero-banner">
   <div class="hero-content">
-    <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>SDG 11 &bull; SDG 13 &bull; SDG 15 &bull; AI Tree Identification &amp; GBIF Verified Taxonomy</div>
-    <h1 class="hero-title">EcoCanopy &mdash; Tree Health Inventory &amp; Geotagging System</h1>
+    <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>BMSIT&amp;M, Yelahanka, Bengaluru &bull; SDG 11 &bull; SDG 13 &bull; SDG 15</div>
+    <h1 class="hero-title">AI-Powered Campus Tree Inventory, Health Monitoring &amp; Smart Replantation</h1>
     <p class="hero-subtitle">
-      Register real campus &amp; urban trees using camera AI identification, preserve original photographs,
-      explore clickable GIS analytics, track CO₂ sequestration, and automate native species replanting.
+      Identify campus trees using photographs, preserve real tree photo timelines, search medicinal and environmental benefits,
+      monitor CO₂ storage &amp; annual O₂ estimates, and plan climate-resilient native replacements.
     </p>
   </div>
   <div class="hero-actions">
     <a class="btn btn-light" href="{{ url_for('identify_page') }}">Identify Tree Using AI</a>
+    <a class="btn btn-outline-light" href="{{ url_for('search_page') }}">Smart Tree Search</a>
     <a class="btn btn-outline-light" href="{{ url_for('add_tree') }}">+ Add Tree</a>
     {% if CURRENT_USER and CURRENT_USER.role == 'admin' %}
       <form method="post" action="{{ url_for('load_sample_data') }}">
@@ -27,60 +28,76 @@
   </div>
 </section>
 
-<!-- Transparent Storage & AI Status Notice -->
 {% if not STORAGE_INFO.db_persistent or not STORAGE_INFO.photo_persistent %}
 <div class="storage-banner no-print">
-  <strong>Storage Notice:</strong> Running on <code>{{ STORAGE_INFO.db_type }}</code> ({{ STORAGE_INFO.db_location }}) &amp; {{ STORAGE_INFO.photo_storage }}.
-  For permanent Render persistence across restarts, attach a Render Persistent Disk (<code>DATA_DIR=/var/data</code>) or configure <code>DATABASE_URL</code> + <code>CLOUDINARY_*</code>.
-  See <code>DATASET_AND_DATABASE_DOCUMENTATION.md</code>.
+  <strong>Storage Transparency:</strong> Running on <code>{{ STORAGE_INFO.db_type }}</code> ({{ STORAGE_INFO.db_location }}) &amp; {{ STORAGE_INFO.photo_storage }}.
+  For permanent Render persistence, configure <code>DATABASE_URL</code> (PostgreSQL) or <code>DATA_DIR=/var/data</code> plus <code>CLOUDINARY_*</code>.
+  <a href="{{ url_for('transparency') }}" style="font-weight:700;text-decoration:underline;">View Live Transparency &rarr;</a>
 </div>
 {% endif %}
 
-<!-- KPI Summary Cards -->
-<section class="kpi-grid" aria-label="Canopy KPIs">
+{% if urgent_trees %}
+<div class="alert alert-danger no-print" style="margin-bottom:1.15rem;">
+  <span>
+    <strong>Urgent Health Alert:</strong> {{ urgent_trees|length }} tree{{ '' if urgent_trees|length == 1 else 's' }} marked <strong>Critical</strong> or <strong>Dry / Dead</strong>:
+    {% for ut in urgent_trees[:4] %}
+      <a href="{{ url_for('tree_profile', tree_id=ut.id) }}" style="color:#7f1d1d;font-weight:700;text-decoration:underline;margin-left:0.3rem;">{{ ut.tree_code }} ({{ ut.common_name }})</a>{% if not loop.last %},{% endif %}
+    {% endfor %}{% if urgent_trees|length > 4 %} and {{ urgent_trees|length - 4 }} more{% endif %}.
+    <a href="{{ url_for('planner') }}" style="color:#7f1d1d;font-weight:700;text-decoration:underline;margin-left:0.5rem;">Open Planner &rarr;</a>
+  </span>
+</div>
+{% endif %}
+
+<!-- Complete Dynamic KPI Grid (Module 9 & 12) -->
+<section class="kpi-grid kpi-grid-wide" aria-label="Campus Canopy KPIs">
   <div class="kpi-card">
-    <div class="kpi-top"><span class="kpi-label">Total Registered</span><span class="kpi-icon" aria-hidden="true">&#127795;</span></div>
+    <div class="kpi-top"><span class="kpi-label">Total Trees</span><span class="kpi-icon" aria-hidden="true">&#127795;</span></div>
     <span class="kpi-value">{{ summary.total_records }}</span>
-    <span class="kpi-meta">{{ summary.verified_count }} Verified Field &bull; {{ summary.sample_count }} Sample</span>
+    <span class="kpi-meta">{{ summary.verified_count }} Verified &bull; {{ summary.sample_count }} Sample</span>
   </div>
-
   <div class="kpi-card kpi-healthy">
-    <div class="kpi-top"><span class="kpi-label">Healthy Rate</span><span class="kpi-icon" aria-hidden="true">&#10003;</span></div>
-    <span class="kpi-value">{{ summary.healthy_pct|num(1) }}%</span>
-    <span class="kpi-meta">{{ summary.healthy_count }} of {{ summary.active_trees }} active trees</span>
+    <div class="kpi-top"><span class="kpi-label">Healthy</span><span class="kpi-icon" aria-hidden="true">&#10003;</span></div>
+    <span class="kpi-value">{{ summary.healthy_count }}</span>
+    <span class="kpi-meta">{{ summary.healthy_pct|num(1) }}% of living trees</span>
   </div>
-
   <div class="kpi-card kpi-warning">
-    <div class="kpi-top"><span class="kpi-label">Attention / Critical</span><span class="kpi-icon" aria-hidden="true">!</span></div>
-    <span class="kpi-value">{{ summary.attention_and_critical }}</span>
-    <span class="kpi-meta">{{ summary.attention_count }} Attention &bull; {{ summary.critical_count }} Critical</span>
+    <div class="kpi-top"><span class="kpi-label">Needs Attention</span><span class="kpi-icon" aria-hidden="true">&#9650;</span></div>
+    <span class="kpi-value">{{ summary.attention_count }}</span>
+    <span class="kpi-meta">{{ summary.pending_reports_count }} open citizen alert(s)</span>
   </div>
-
   <div class="kpi-card kpi-lost">
-    <div class="kpi-top"><span class="kpi-label">Trees Lost (&ldquo;No More&rdquo;)</span><span class="kpi-icon" aria-hidden="true">&times;</span></div>
-    <span class="kpi-value">{{ summary.lost_count }}</span>
-    <span class="kpi-meta">Carbon Lost: <strong>{{ summary.lost_co2_kg|num(1) }} kg CO₂</strong></span>
+    <div class="kpi-top"><span class="kpi-label">Critical / Dry / Lost</span><span class="kpi-icon" aria-hidden="true">!</span></div>
+    <span class="kpi-value">{{ summary.critical_count + summary.dead_count + summary.lost_count }}</span>
+    <span class="kpi-meta">{{ summary.critical_count }} Crit &bull; {{ summary.dead_count }} Dead &bull; {{ summary.lost_count }} Lost</span>
   </div>
-
-  <div class="kpi-card kpi-co2">
-    <div class="kpi-top"><span class="kpi-label">Active CO₂ Stored</span><span class="kpi-icon" aria-hidden="true">C</span></div>
-    <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.82rem;">t</small></span>
-    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; &asymp; {{ summary.car_km_equivalent|num(0) }} car km</span>
-  </div>
-
   <div class="kpi-card kpi-zone">
-    <div class="kpi-top"><span class="kpi-label">Native / Medicinal</span><span class="kpi-icon" aria-hidden="true">&#127793;</span></div>
-    <span class="kpi-value">{{ summary.native_pct|num(1) }}%</span>
-    <span class="kpi-meta">{{ summary.native_vs_exotic.Native }} Native/Med &bull; {{ summary.native_vs_exotic.Exotic }} Exotic</span>
+    <div class="kpi-top"><span class="kpi-label">Native / Exotic</span><span class="kpi-icon" aria-hidden="true">&#127793;</span></div>
+    <span class="kpi-value">{{ summary.native_pct|num(0) }}%</span>
+    <span class="kpi-meta">{{ summary.native_count }} Native &bull; {{ summary.exotic_count }} Exotic</span>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-top"><span class="kpi-label">Species / Zones</span><span class="kpi-icon" aria-hidden="true">&#128205;</span></div>
+    <span class="kpi-value">{{ summary.total_species }} <small style="font-size:0.85rem;">sp.</small></span>
+    <span class="kpi-meta">{{ summary.campus_zones_count }} zones &bull; {{ summary.pending_replanting_zones }} replanting pending</span>
+  </div>
+  <div class="kpi-card kpi-co2">
+    <div class="kpi-top"><span class="kpi-label">Total CO₂e Stored</span><span class="kpi-icon" aria-hidden="true">C</span></div>
+    <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.82rem;">t</small></span>
+    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; Native: {{ summary.native_carbon_kg|num(0) }} kg C</span>
+  </div>
+  <div class="kpi-card kpi-healthy">
+    <div class="kpi-top"><span class="kpi-label">Annual CO₂ / O₂ (Est.)</span><span class="kpi-icon" aria-hidden="true">O₂</span></div>
+    <span class="kpi-value">{{ summary.annual_co2_kg|num(0) }} <small style="font-size:0.75rem;">kg/yr</small></span>
+    <span class="kpi-meta">Est. O₂: <strong>{{ summary.annual_o2_kg|num(0) }} kg/yr</strong> &bull; Biomass: {{ summary.active_biomass_kg|num(0) }} kg</span>
   </div>
 </section>
 
-<!-- Interactive GIS Map + Selected Tree Detail Panel -->
+<!-- Interactive Campus GIS Map + Detail Panel (Module 5) -->
 <section class="card card-flush section-gap">
   <div class="card-header" style="padding:1rem 1.25rem;margin-bottom:0;border-bottom:1px solid var(--border);">
     <div>
-      <h2 class="card-title">Interactive Campus &amp; Urban GIS Map</h2>
-      <p class="card-subtitle">Click any marker to inspect its original photo, complete details, and navigate directly. Search works by Tree Name or Tree ID only.</p>
+      <h2 class="card-title">Interactive Campus GIS Map (BMSIT&amp;M)</h2>
+      <p class="card-subtitle">Street &amp; Satellite layers, photo popups, 5 health marker colors, lost sites &amp; proposed replanting zones.</p>
     </div>
     <div class="flex-wrap">
       <span class="badge badge-forest" id="mapMatchCount">{{ summary.total_records }} trees &bull; {{ summary.pending_replanting_zones }} zones</span>
@@ -102,9 +119,19 @@
     </div>
 
     <div class="filter-field">
+      <label for="filterSpecies">Species</label>
+      <select id="filterSpecies" class="form-select">
+        <option value="All">All Species</option>
+        {% for sp in species_options %}
+          <option value="{{ sp }}">{{ sp }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-field">
       <label for="filterCategory">Category</label>
       <select id="filterCategory" class="form-select">
-        <option value="All">All Categories</option>
+        <option value="All">Native &amp; Exotic</option>
         {% for cat in SPECIES_CATEGORIES %}
           <option value="{{ cat }}">{{ cat }}</option>
         {% endfor %}
@@ -112,19 +139,15 @@
     </div>
 
     <div class="filter-field">
-      <label for="filterZone">Zone / Location</label>
+      <label for="filterZone">Campus Zone</label>
       <select id="filterZone" class="form-select">
         <option value="All">All Zones</option>
         {% set ns = namespace(seen=[]) %}
         {% for t in trees %}
-          {% if t.zone_name and t.zone_name not in ns.seen %}
-            {% set _ = ns.seen.append(t.zone_name) %}
-          {% endif %}
+          {% if t.zone_name and t.zone_name not in ns.seen %}{% set _ = ns.seen.append(t.zone_name) %}{% endif %}
         {% endfor %}
         {% for z in zones %}
-          {% if z.zone_name and z.zone_name not in ns.seen %}
-            {% set _ = ns.seen.append(z.zone_name) %}
-          {% endif %}
+          {% if z.zone_name and z.zone_name not in ns.seen %}{% set _ = ns.seen.append(z.zone_name) %}{% endif %}
         {% endfor %}
         {% for zn in ns.seen|sort %}
           <option value="{{ zn }}">{{ zn }}</option>
@@ -133,26 +156,26 @@
     </div>
 
     <div class="filter-field">
-      <label for="filterSource">Record Source</label>
+      <label for="filterSource">Source</label>
       <select id="filterSource" class="form-select">
         <option value="All">All Sources</option>
-        <option value="verified">Verified Field Only</option>
-        <option value="sample">Sample Data Only</option>
+        <option value="verified">Verified Field</option>
+        <option value="sample">Sample Data</option>
       </select>
     </div>
 
     <div class="filter-field grow">
-      <label for="filterSearch">Search by Tree Name or Tree ID</label>
-      <input type="search" id="filterSearch" class="form-control" placeholder="e.g., Peepal, Neem, Ficus religiosa, or TREE-001">
+      <label for="filterSearch">Smart Map Search</label>
+      <input type="search" id="filterSearch" class="form-control" placeholder="ID, Neem, Kannada, diabetes, shade, pollinators...">
     </div>
   </div>
 
   <div class="map-layout">
-    <div id="urbanMap" class="leaflet-map" aria-label="Interactive tree GIS map"></div>
+    <div id="urbanMap" class="leaflet-map" aria-label="Interactive BMSIT&amp;M campus tree GIS map"></div>
     <aside class="map-detail-panel" id="mapDetailPanel">
       <div class="empty-state" style="padding:1.4rem 1rem;">
         <h4>Select a Tree Marker</h4>
-        <p class="text-small mb-0">Click any pin on the map to view its photograph, measurements, CO₂ storage, and navigation button.</p>
+        <p class="text-small mb-0">Click any marker on the map to inspect its original photograph, CO₂e stored, annual O₂ estimate, medicinal reference, and navigation link.</p>
       </div>
     </aside>
   </div>
@@ -160,10 +183,11 @@
   <div class="map-legend">
     <span class="legend-item"><span class="legend-dot healthy"></span>Healthy</span>
     <span class="legend-item"><span class="legend-dot attention"></span>Needs Attention</span>
-    <span class="legend-item"><span class="legend-dot critical"></span>Critical / Dry</span>
-    <span class="legend-item"><span class="legend-dot lost">&times;</span>No More (Loss Site)</span>
-    <span class="legend-item"><span class="legend-dot zone" aria-hidden="true"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V12"/><path d="M12 12C12 7 7 5 3 6c0 5 3 8 9 6Z"/><path d="M12 12c0-4 4-7 9-6 0 4-3 8-9 6Z"/></svg></span>Replanting Zone</span>
-    <span class="text-small text-muted" style="margin-left:auto;">Sample records are clearly labeled <strong>Sample Data</strong> vs <strong>Verified Field</strong>.</span>
+    <span class="legend-item"><span class="legend-dot critical"></span>Critical</span>
+    <span class="legend-item"><span class="legend-dot dead"></span>Dry / Dead</span>
+    <span class="legend-item"><span class="legend-dot lost">&times;</span>Lost / Removed</span>
+    <span class="legend-item"><span class="legend-dot zone" aria-hidden="true">+</span>Replanting Location</span>
+    <span class="text-small text-muted" style="margin-left:auto;">{% if pending_gps_count %}<span class="badge badge-sample">{{ pending_gps_count }} pending GPS</span> &bull; {% endif %}Lost Carbon Tracked Separately: <strong>{{ summary.lost_co2_kg|num(0) }} kg CO₂e</strong></span>
   </div>
 </section>
 
@@ -173,64 +197,90 @@
   <button type="button" class="btn btn-outline btn-sm" id="clearChartFilterBtn">Clear Filter</button>
 </div>
 
-<!-- 4 Interactive Clickable Charts -->
+<!-- 7 Interactive Clickable Charts (Module 12) -->
 <section class="grid-2 section-gap">
   <div class="card chart-clickable">
-    <div class="card-header">
-      <div>
-        <h3 class="card-title">Native / Exotic / Category Split</h3>
-        <p class="card-subtitle">Click any slice to filter the map and table below.</p>
-      </div>
-    </div>
-    {% if summary.active_trees > 0 %}
-      <div class="chart-box"><canvas id="speciesChart"></canvas></div>
-    {% else %}
-      <div class="chart-empty">No active trees yet. Sign in to register a tree or load sample data.</div>
-    {% endif %}
+    <div class="card-header"><div><h3 class="card-title">1. Species Distribution</h3><p class="card-subtitle">Click a bar to filter matching campus trees.</p></div></div>
+    {% if summary.total_records > 0 %}<div class="chart-box"><canvas id="speciesWiseChart"></canvas></div>{% else %}<div class="chart-empty">No species data yet.</div>{% endif %}
   </div>
 
   <div class="card chart-clickable">
-    <div class="card-header">
-      <div>
-        <h3 class="card-title">Healthy vs. Critical &amp; Loss</h3>
-        <p class="card-subtitle">Click any bar to inspect trees in that health state.</p>
-      </div>
-    </div>
-    {% if summary.total_records > 0 %}
-      <div class="chart-box"><canvas id="healthChart"></canvas></div>
-    {% else %}
-      <div class="chart-empty">No health records yet.</div>
-    {% endif %}
+    <div class="card-header"><div><h3 class="card-title">2. Tree Health Distribution</h3><p class="card-subtitle">All 5 health categories — click a bar to inspect.</p></div></div>
+    {% if summary.total_records > 0 %}<div class="chart-box"><canvas id="healthChart"></canvas></div>{% else %}<div class="chart-empty">No health records yet.</div>{% endif %}
   </div>
 
   <div class="card chart-clickable">
-    <div class="card-header">
-      <div>
-        <h3 class="card-title">Species-Wise Tree Distribution</h3>
-        <p class="card-subtitle">Click any species bar to filter matching records.</p>
-      </div>
-    </div>
-    {% if summary.total_records > 0 %}
-      <div class="chart-box"><canvas id="speciesWiseChart"></canvas></div>
-    {% else %}
-      <div class="chart-empty">No species data yet.</div>
-    {% endif %}
+    <div class="card-header"><div><h3 class="card-title">3. Native vs. Exotic Distribution</h3><p class="card-subtitle">Living trees only — click a slice to filter.</p></div></div>
+    {% if summary.active_trees > 0 %}<div class="chart-box"><canvas id="speciesChart"></canvas></div>{% else %}<div class="chart-empty">No active trees yet.</div>{% endif %}
   </div>
 
   <div class="card chart-clickable">
+    <div class="card-header"><div><h3 class="card-title">4. Campus Zone-Wise Distribution</h3><p class="card-subtitle">Click any zone bar to focus the map and table.</p></div></div>
+    {% if summary.total_records > 0 %}<div class="chart-box"><canvas id="zoneChart"></canvas></div>{% else %}<div class="chart-empty">No zone distribution yet.</div>{% endif %}
+  </div>
+
+  <div class="card chart-clickable">
+    <div class="card-header"><div><h3 class="card-title">5. CO₂e Stored by Species (kg)</h3><p class="card-subtitle">Standing carbon stock (not annual uptake). Click to filter.</p></div></div>
+    {% if summary.active_trees > 0 %}<div class="chart-box"><canvas id="co2SpeciesChart"></canvas></div>{% else %}<div class="chart-empty">No CO₂ data yet.</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header"><div><h3 class="card-title">6. Tree Health Changes Over Time</h3><p class="card-subtitle">Monthly inspection counts across health categories.</p></div></div>
+    {% if summary.health_over_time_chart.labels %}<div class="chart-box"><canvas id="healthTimeChart"></canvas></div>{% else %}<div class="chart-empty">No inspection timeline yet.</div>{% endif %}
+  </div>
+
+  <div class="card chart-clickable" style="grid-column:1 / -1;">
     <div class="card-header">
-      <div>
-        <h3 class="card-title">Zone-Wise Tree Distribution</h3>
-        <p class="card-subtitle">Click any zone bar to focus the map and table.</p>
-      </div>
+      <div><h3 class="card-title">7. Tree Loss &amp; Replanting Statistics by Campus Zone</h3><p class="card-subtitle">Tracks Lost/Dead trees alongside Proposed vs Planted/Monitoring replacements. Click a zone bar to filter.</p></div>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('planner') }}">Open Replanting Planner &rarr;</a>
     </div>
-    {% if summary.total_records > 0 %}
-      <div class="chart-box"><canvas id="zoneChart"></canvas></div>
-    {% else %}
-      <div class="chart-empty">No zone distribution yet.</div>
-    {% endif %}
+    {% if summary.loss_and_replanting_chart.labels %}<div class="chart-box" style="height:260px;"><canvas id="lossReplantChart"></canvas></div>{% else %}<div class="chart-empty">No tree losses or replanting zones recorded yet.</div>{% endif %}
   </div>
 </section>
+
+<!-- Environmental Methodology & Disclaimers Strip -->
+<section class="card section-gap" style="background:var(--mint-50);border-color:#b6dfc9;">
+  <div class="card-header" style="margin-bottom:0.4rem;">
+    <div>
+      <h3 class="card-title">Environmental Calculation Distinction (Important)</h3>
+      <p class="card-subtitle">Cumulative <strong>CO₂e Stored</strong> ({{ summary.active_co2_kg|num(0) }} kg) is lifetime carbon stock. <strong>Annual CO₂ Sequestration</strong> ({{ summary.annual_co2_kg|num(0) }} kg/yr) &amp; <strong>Annual O₂ Production</strong> ({{ summary.annual_o2_kg|num(0) }} kg/yr) are modeled estimates per Chave et al. (2014), IPCC (2006) &amp; Nowak et al. (2007) — NOT direct sensor measurements.</p>
+    </div>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('transparency') }}">View Formulas &amp; Refs</a>
+  </div>
+</section>
+
+<!-- Campus Zone Environmental Contribution Table -->
+{% if zone_analysis %}
+<section class="card section-gap">
+  <div class="card-header">
+    <div><h3 class="card-title">Campus Zone Environmental Contribution &amp; Green-Cover Priority</h3><p class="card-subtitle">Auto-computed from registered trees and planned replanting zones.</p></div>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('planner') }}">Manage Zones</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Campus Zone</th><th>Living / Total</th><th>Healthy %</th><th>Native %</th><th>CO₂e Stored</th><th>Est. Annual CO₂ / O₂</th><th>Priority &amp; Flags</th></tr>
+      </thead>
+      <tbody>
+        {% for z in zone_analysis %}
+        <tr>
+          <td><strong>{{ z.zone_name }}</strong></td>
+          <td>{{ z.active }} / {{ z.total }}{% if z.lost %} <span class="text-small" style="color:#991b1b;">({{ z.lost }} lost)</span>{% endif %}</td>
+          <td>{{ z.healthy_pct|num(0) }}%</td>
+          <td>{{ z.native_pct|num(0) }}%</td>
+          <td>{{ z.co2_stored_kg|num(0) }} kg</td>
+          <td class="text-small">{{ z.annual_co2_kg|num(1) }} / {{ z.annual_o2_kg|num(1) }} kg/yr</td>
+          <td>
+            <span class="badge badge-{{ z.suggested_priority|lower }}">{{ z.suggested_priority }}</span>
+            {% for fl in z.flags %}<span class="text-small text-muted" style="display:inline-block;margin-left:0.35rem;">&bull; {{ fl }}</span>{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 <!-- Recently Registered & Recently Updated -->
 <section class="grid-2 section-gap">
@@ -242,19 +292,14 @@
           <a class="activity-item" href="{{ url_for('tree_profile', tree_id=t.id) }}">
             <img class="activity-thumb" src="{{ t.photo_url }}" alt="{{ t.common_name }}" loading="lazy">
             <div style="min-width:0;flex:1;">
-              <div class="flex-wrap" style="gap:0.35rem;">
-                <span class="code-pill" style="font-size:0.7rem;">{{ t.tree_code }}</span>
-                <strong class="text-small">{{ t.common_name }}</strong>
-              </div>
+              <div class="flex-wrap" style="gap:0.35rem;"><span class="code-pill" style="font-size:0.7rem;">{{ t.tree_code }}</span><strong class="text-small">{{ t.common_name }}</strong></div>
               <div class="text-small text-muted">{{ t.zone_name }} &bull; Added {{ t.created_at }}</div>
             </div>
             <span class="badge {{ 'badge-sample' if t.is_sample else 'badge-verified' }}">{{ 'Sample' if t.is_sample else 'Verified' }}</span>
           </a>
         {% endfor %}
       </div>
-    {% else %}
-      <div class="empty-state">No registrations yet.</div>
-    {% endif %}
+    {% else %}<div class="empty-state">No registrations yet.</div>{% endif %}
   </div>
 
   <div class="card">
@@ -265,19 +310,14 @@
           <a class="activity-item" href="{{ url_for('tree_profile', tree_id=t.id) }}">
             <img class="activity-thumb" src="{{ t.photo_url }}" alt="{{ t.common_name }}" loading="lazy">
             <div style="min-width:0;flex:1;">
-              <div class="flex-wrap" style="gap:0.35rem;">
-                <span class="code-pill" style="font-size:0.7rem;">{{ t.tree_code }}</span>
-                <strong class="text-small">{{ t.common_name }}</strong>
-              </div>
+              <div class="flex-wrap" style="gap:0.35rem;"><span class="code-pill" style="font-size:0.7rem;">{{ t.tree_code }}</span><strong class="text-small">{{ t.common_name }}</strong></div>
               <div class="text-small text-muted">{{ t.health_status }} &bull; Updated {{ t.updated_at }}</div>
             </div>
-            <span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status.split(' ')[0] }}</span>
+            <span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span>
           </a>
         {% endfor %}
       </div>
-    {% else %}
-      <div class="empty-state">No updates yet.</div>
-    {% endif %}
+    {% else %}<div class="empty-state">No updates yet.</div>{% endif %}
   </div>
 </section>
 
@@ -285,12 +325,13 @@
 <section class="card" id="inventorySection">
   <div class="card-header">
     <div>
-      <h3 class="card-title">Registered Tree Inventory</h3>
-      <p class="card-subtitle">Automatically reflects filters from the toolbar and clicks on the 4 charts above.</p>
+      <h3 class="card-title">Registered Campus Tree Inventory</h3>
+      <p class="card-subtitle">Synced dynamically with map toolbar filters and clicks on the dashboard charts.</p>
     </div>
     <div class="flex-wrap">
       <span class="badge badge-forest" id="inventoryMatchBadge">{{ trees|length }} matching records</span>
-      <a class="btn btn-primary btn-sm" href="{{ url_for('reports') }}">Reports &amp; CSV Export</a>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('batch_qr_tags') }}">Print All QR Tags</a>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('reports') }}">Reports (PDF / Excel / CSV)</a>
     </div>
   </div>
 
@@ -298,14 +339,7 @@
     <div class="table-wrap">
       <table class="data-table">
         <thead>
-          <tr>
-            <th>Tree &amp; Source</th>
-            <th>Species &amp; Family</th>
-            <th>Zone / Micro-Environment</th>
-            <th>Health</th>
-            <th>CO₂ Impact</th>
-            <th>Actions</th>
-          </tr>
+          <tr><th>Tree &amp; Source</th><th>Species &amp; Family</th><th>Zone / Micro-Env</th><th>Health</th><th>CO₂e Stored / Annual</th><th>Actions</th></tr>
         </thead>
         <tbody id="inventoryTableBody">
           {% for t in trees %}
@@ -315,9 +349,7 @@
                   <img class="table-thumb" src="{{ t.photo_url }}" alt="{{ t.common_name }}" loading="lazy">
                   <div>
                     <span class="code-pill">{{ t.tree_code }}</span>
-                    <div class="mt-1">
-                      <span class="badge {{ 'badge-sample' if t.is_sample else 'badge-verified' }}" style="font-size:0.68rem;">{{ 'Sample Data' if t.is_sample else 'Verified' }}</span>
-                    </div>
+                    <div class="mt-1"><span class="badge {{ 'badge-sample' if t.is_sample else 'badge-verified' }}" style="font-size:0.68rem;">{{ 'Sample Data' if t.is_sample else 'Verified' }}</span></div>
                   </div>
                 </div>
               </td>
@@ -326,26 +358,21 @@
                 <div class="text-small text-muted"><em>{{ t.scientific_name }}</em>{% if t.family_name %} &bull; {{ t.family_name }}{% endif %}</div>
                 {% if t.kannada_name %}<div class="text-small text-muted">{{ t.kannada_name }}</div>{% endif %}
               </td>
+              <td><strong>{{ t.zone_name }}</strong><div class="text-small text-muted">{{ t.micro_environment }}</div></td>
+              <td><span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span></td>
               <td>
-                <strong>{{ t.zone_name }}</strong>
-                <div class="text-small text-muted">{{ t.micro_environment }}</div>
-              </td>
-              <td>
-                <span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span>
-              </td>
-              <td>
-                {% if t.is_lost %}
-                  <strong style="color:#991b1b;">{{ t.metrics.co2_sequestered_kg|num(1) }} kg</strong>
-                  <div class="text-small text-muted">Carbon Lost</div>
+                {% if t.is_lost or t.is_dead %}
+                  <strong style="color:#991b1b;">{{ t.metrics.co2_stored_kg|num(0) }} kg</strong>
+                  <div class="text-small text-muted">Historical &bull; 0/yr active</div>
                 {% else %}
-                  <strong>{{ t.metrics.co2_sequestered_kg|num(1) }} kg</strong>
-                  <div class="text-small text-muted">Active CO₂ eq.</div>
+                  <strong>{{ t.metrics.co2_stored_kg|num(0) }} kg</strong>
+                  <div class="text-small text-muted">~{{ t.metrics.annual_co2_kg|num(1) }} kg/yr</div>
                 {% endif %}
               </td>
               <td>
                 <div class="flex-wrap">
                   <a class="btn btn-outline btn-sm" href="{{ url_for('tree_profile', tree_id=t.id) }}">Profile</a>
-                  <a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ t.navigate_url }}" title="Navigate to tree location">Map &nearr;</a>
+                  {% if t.has_gps %}<a class="btn btn-blue btn-sm" target="_blank" rel="noopener" href="{{ t.navigate_url }}">Map &nearr;</a>{% else %}<span class="badge badge-sample" style="font-size:0.68rem;">GPS Pending</span>{% endif %}
                 </div>
               </td>
             </tr>
@@ -355,8 +382,8 @@
     </div>
   {% else %}
     <div class="empty-state">
-      <h4>Welcome to EcoCanopy!</h4>
-      <p>Register a real tree with <strong>AI Tree Identification</strong> or sign in as Administrator to load clearly marked sample data.</p>
+      <h4>Welcome to BMSIT&amp;M EcoCanopy!</h4>
+      <p>Register campus trees using <strong>Identify Tree Using AI</strong> or sign in as Administrator to load clearly marked sample data.</p>
       <div class="flex-wrap" style="justify-content:center;margin-top:0.85rem;">
         <a class="btn btn-emerald" href="{{ url_for('identify_page') }}">Identify Tree Using AI</a>
         <a class="btn btn-primary" href="{{ url_for('login') }}">{{ 'Sign In' if HAS_USERS else 'Setup Admin Account' }}</a>

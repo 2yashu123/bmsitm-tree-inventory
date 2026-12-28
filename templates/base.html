@@ -22,8 +22,8 @@
           </svg>
         </span>
         <span class="brand-text">
-          <span class="brand-title">EcoCanopy</span>
-          <span class="brand-sub">Tree Health Inventory, AI ID &amp; Geotagging</span>
+          <span class="brand-title">BMSIT&amp;M EcoCanopy</span>
+          <span class="brand-sub">AI Campus Tree Inventory &amp; Replantation</span>
         </span>
       </a>
 
@@ -37,8 +37,8 @@
 
       <nav class="nav-links" id="navLinks" aria-label="Main navigation">
         <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">Dashboard</a>
-        <a class="nav-link {% if request.endpoint == 'identify_page' %}active{% endif %}" href="{{ url_for('identify_page') }}">AI Identify</a>
-        <a class="nav-link {% if request.endpoint == 'add_tree' %}active{% endif %}" href="{{ url_for('add_tree') }}">+ Add Tree</a>
+        <a class="nav-link {% if request.endpoint == 'search_page' %}active{% endif %}" href="{{ url_for('search_page') }}">Search</a>
+        <a class="nav-link {% if request.endpoint in ('identify_page', 'add_tree') %}active{% endif %}" href="{{ url_for('add_tree') }}">&#10024; AI Tree ID / Add</a>
         <a class="nav-link {% if request.endpoint == 'planner' %}active{% endif %}" href="{{ url_for('planner') }}">
           Planner
           {% if NAV_PENDING_REPORTS > 0 %}
@@ -46,6 +46,7 @@
           {% endif %}
         </a>
         <a class="nav-link {% if request.endpoint == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">Reports</a>
+        <a class="nav-link {% if request.endpoint == 'transparency' %}active{% endif %}" href="{{ url_for('transparency') }}">Data &amp; AI</a>
 
         {% if CURRENT_USER %}
           <span class="nav-user-group">
@@ -88,8 +89,8 @@
 
   <footer class="site-footer no-print">
     <div class="container footer-inner">
-      <span><strong>EcoCanopy</strong> &mdash; Tree Health Inventory, AI Identification &amp; Geotagging &bull; DB: <strong>{{ STORAGE_INFO.db_type }}</strong> &bull; AI: <strong>{{ AI_STATUS.active_provider }}</strong></span>
-      <span>UN SDG 11 &bull; SDG 13 &bull; SDG 15 &bull; Botanical verification: GBIF, IBP, Kew POWO, WFO</span>
+      <span><strong>BMSIT&amp;M EcoCanopy</strong> &bull; DB: <strong>{{ STORAGE_INFO.db_type }}</strong> &bull; AI: <strong>{{ AI_STATUS.active_provider }}</strong></span>
+      <span><a href="{{ url_for('transparency') }}" style="color:inherit;text-decoration:underline;">Transparency &amp; Methodology</a> &bull; <a href="{{ url_for('batch_qr_tags') }}" style="color:inherit;text-decoration:underline;">Batch QR Tags</a> &bull; GBIF &bull; IBP &bull; Kew POWO &bull; WFO</span>
     </div>
   </footer>
 

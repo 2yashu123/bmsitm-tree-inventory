@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Advanced Tree Search &amp; Discovery — {{ APP_TITLE }}{% endblock %}
+
+{% block content %}
+<div class="card-header section-gap" style="margin-bottom:1.1rem;">
+  <div>
+    <h1 class="card-title" style="font-size:1.55rem;">Advanced Tree Search &amp; Discovery</h1>
+    <p class="card-subtitle">Search by Tree ID, Common / Scientific / Kannada Name, traditional Medicinal Uses, Environmental Benefits, Campus Zone, or Health Status.</p>
+  </div>
+  <a class="btn btn-outline" href="{{ url_for('dashboard') }}">&larr; Dashboard</a>
+</div>
+
+<section class="card section-gap">
+  <form method="get" action="{{ url_for('search_page') }}" id="advancedSearchForm">
+    <div style="display:flex;gap:0.65rem;flex-wrap:wrap;position:relative;">
+      <div style="flex:1;min-width:260px;position:relative;">
+        <input type="search" id="smartQueryInput" name="q" class="form-control" autocomplete="off"
+               style="font-size:1rem;padding:0.75rem 1rem;"
+               value="{{ filters.q }}"
+               placeholder='Try: "Trees useful for diabetes-related traditional medicine", "Neem", "BMS-T001", "pollinators"...'>
+        <div id="suggestDropdown" class="suggest-dropdown hidden" role="listbox"></div>
+      </div>
+      <button type="submit" class="btn btn-emerald" style="padding:0.72rem 1.4rem;">Search Campus Trees</button>
+      <a class="btn btn-outline" href="{{ url_for('search_page') }}">Reset</a>
+    </div>
+
+    <div class="map-toolbar" style="background:transparent;border:none;padding:0.9rem 0 0;">
+      <div class="filter-field">
+        <label for="s_medicinal">Medicinal Use / Part</label>
+        <select id="s_medicinal" name="medicinal" class="form-select">
+          <option value="">All Trees</option>
+          {% for val, lbl in [
+            ('diabetes', 'Diabetes-related (traditional)'),
+            ('skin', 'Skin-related / Wound'),
+            ('respiratory', 'Respiratory support'),
+            ('heart', 'Heart / Cardioprotective'),
+            ('digestive', 'Digestive / Astringent'),
+            ('oral', 'Oral care'),
+            ('bark', 'Medicinal Bark'),
+            ('leaves', 'Medicinal Leaves'),
+            ('fruit', 'Medicinal Fruit'),
+            ('seeds', 'Medicinal Seeds / Oil'),
+          ] %}
+            <option value="{{ val }}" {% if filters.medicinal == val %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="s_benefit">Environmental Benefit</label>
+        <select id="s_benefit" name="benefit" class="form-select">
+          <option value="">All Benefits</option>
+          {% for val, lbl in [
+            ('high-carbon', 'High Carbon Sequestration'),
+            ('shade', 'Shade Canopy'),
+            ('biodiversity', 'Supports Biodiversity'),
+            ('pollinators', 'Attracts Pollinators'),
+            ('heat', 'Reduces Urban Heat'),
+            ('dust', 'Dust / PM2.5 Filtration'),
+            ('nitrogen', 'Nitrogen-Fixing'),
+            ('riparian', 'Waterlogged / Riparian'),
+          ] %}
+            <option value="{{ val }}" {% if filters.benefit == val %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="s_zone">Campus Zone</label>
+        <select id="s_zone" name="zone" class="form-select">
+          <option value="All">All Zones</option>
+          {% for zn in available_zones %}
+            <option value="{{ zn }}" {% if filters.zone == zn %}selected{% endif %}>{{ zn }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="s_status">Health Status</label>
+        <select id="s_status" name="status" class="form-select">
+          <option value="All">All Statuses</option>
+          {% for st in HEALTH_STATUSES %}
+            <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="s_category">Category</label>
+        <select id="s_category" name="category" class="form-select">
+          <option value="All">Native &amp; Exotic</option>
+          {% for cat in SPECIES_CATEGORIES %}
+            <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </form>
+
+  <div class="mt-2">
+    <div class="text-small text-muted mb-1"><strong>Suggested Natural-Language Queries:</strong></div>
+    <div class="flex-wrap" style="gap:0.4rem;">
+      {% for qp in quick_queries %}
+        <a class="botanical-link-pill" href="{{ url_for('search_page', q=qp) }}">{{ qp }}</a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<div class="alert alert-warning" style="margin-bottom:1.1rem;">
+  <span><strong>Medical Disclaimer:</strong> Medicinal uses shown here are compiled from traditional/ethnobotanical references and published literature solely for educational awareness — they are <strong>NOT medical advice</strong> and should not substitute professional healthcare.</span>
+</div>
+
+<div class="card-header" style="margin-bottom:0.85rem;">
+  <h2 class="card-title">{{ results|length }} matching tree{{ '' if results|length == 1 else 's' }} <small class="text-muted" style="font-size:0.85rem;font-weight:500;">(of {{ total_trees }} total campus records)</small></h2>
+</div>
+
+{% if results %}
+  <div class="search-results-grid">
+    {% for t in results %}
+      <a class="search-result-card" href="{{ url_for('tree_profile', tree_id=t.id) }}">
+        <img class="search-result-img" src="{{ t.photo_url }}" alt="{{ t.common_name }}" loading="lazy">
+        <div class="search-result-body">
+          <div class="flex-wrap" style="justify-content:space-between;gap:0.4rem;">
+            <span class="code-pill">{{ t.tree_code }}</span>
+            <span class="badge badge-{{ t.health_status|status_slug }}">{{ t.health_status }}</span>
+          </div>
+          <h3 style="margin:0.4rem 0 0.1rem;font-size:1.12rem;color:var(--emerald-900);">{{ t.common_name }}</h3>
+          <div class="text-small text-muted">
+            <em>{{ t.scientific_name }}</em>{% if t.kannada_name %} &bull; {{ t.kannada_name }}{% endif %}
+          </div>
+          <div class="text-small mt-1">
+            <strong>Zone:</strong> {{ t.zone_name }} &bull; <span class="badge {{ 'badge-sample' if t.is_sample else 'badge-verified' }}" style="font-size:0.65rem;">{{ 'Sample' if t.is_sample else 'Verified' }}</span>
+          </div>
+          {% if t.match_reasons %}
+            <div class="flex-wrap mt-1" style="gap:0.3rem;">
+              {% for mr in t.match_reasons[:3] %}
+                <span class="badge badge-ai" style="font-size:0.66rem;">{{ mr }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if t.medicinal_uses %}
+            <p class="text-small mt-1 mb-0" style="color:#1e3a2f;"><strong>Medicinal ref.:</strong> {{ t.medicinal_uses[:135] }}{% if t.medicinal_uses|length > 135 %}...{% endif %}</p>
+          {% endif %}
+          {% if t.environmental_benefits %}
+            <p class="text-small text-muted mt-1 mb-0"><strong>Benefits:</strong> {{ t.environmental_benefits[:125] }}{% if t.environmental_benefits|length > 125 %}...{% endif %}</p>
+          {% endif %}
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card empty-state">
+    <h4>No Matching Trees Found</h4>
+    <p>Try broader terms (e.g., <code>diabetes</code>, <code>bark</code>, <code>shade</code>, <code>Neem</code>) or clear the filters above.</p>
+    <a class="btn btn-primary btn-sm mt-1" href="{{ url_for('search_page') }}">Show All Campus Trees</a>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/search.js') }}"></script>
+{% endblock %}

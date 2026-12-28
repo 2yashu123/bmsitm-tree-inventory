@@ -1,10 +1,10 @@
-/* Shared helpers for EcoCanopy — Urban Tree Health Inventory & Geotagging */
+/* Shared helpers for BMSIT&M AI-Powered Campus Tree Inventory */
 
 (function () {
   "use strict";
 
   window.ECOCANOPY = {
-    MAP_CENTER: [12.9763, 77.5929], // Cubbon Park / MG Road, Bengaluru
+    MAP_CENTER: [13.1331, 77.5685], // BMSIT&M, Yelahanka, Bengaluru
 
     escapeHtml: function (str) {
       if (str === null || str === undefined) return "";
@@ -46,10 +46,13 @@
 
     statusClass: function (status) {
       var s = String(status || "").toLowerCase();
-      if (s.indexOf("no more") !== -1 || s.indexOf("removed") !== -1 || s.indexOf("fallen") !== -1) {
+      if (s.indexOf("lost") !== -1 || s.indexOf("no more") !== -1 || s.indexOf("removed") !== -1 || s.indexOf("fallen") !== -1) {
         return "lost";
       }
-      if (s.indexOf("critical") !== -1 || s.indexOf("dry") !== -1) {
+      if (s.indexOf("dead") !== -1 || s === "dry / dead") {
+        return "dead";
+      }
+      if (s.indexOf("critical") !== -1) {
         return "critical";
       }
       if (s.indexOf("attention") !== -1) {
@@ -60,22 +63,17 @@
 
     makeTreeIcon: function (status) {
       var cls = this.statusClass(status);
-      var symbol = "●";
+      var symbol = "♣";
       if (cls === "lost") symbol = "✕";
+      else if (cls === "dead") symbol = "⊘";
       else if (cls === "critical") symbol = "!";
       else if (cls === "attention") symbol = "▲";
-      else symbol = "♣";
 
-      var size = cls === "lost" ? [28, 28] : [30, 34];
-      var anchor = cls === "lost" ? [14, 14] : [15, 32];
+      var size = (cls === "lost" || cls === "dead") ? [28, 28] : [30, 34];
+      var anchor = (cls === "lost" || cls === "dead") ? [14, 14] : [15, 32];
       return L.divIcon({
         className: "custom-marker-wrap",
-        html:
-          '<div class="marker-pin marker-' +
-          cls +
-          '"><span>' +
-          symbol +
-          "</span></div>",
+        html: '<div class="marker-pin marker-' + cls + '"><span>' + symbol + "</span></div>",
         iconSize: size,
         iconAnchor: anchor,
         popupAnchor: [0, -26],
@@ -106,28 +104,52 @@
       });
     },
 
-    calculateMetrics: function (girthCm, heightM) {
+    // Matches services/ecology.py: Chave et al. (2014), IPCC (2006), Mokany et al. (2006), Nowak et al. (2007).
+    calculateMetrics: function (girthCm, heightM, woodDensity, healthStatus) {
       var g = Math.max(0, parseFloat(girthCm) || 0);
       var h = Math.max(0, parseFloat(heightM) || 0);
-      var dbhM = g / 100.0 / 3.14159;
-      var agb = 0.25 * Math.pow(dbhM, 2) * h * 600.0;
-      var bgb = 0.26 * agb;
-      var totalBiomass = agb + bgb;
-      var carbonStored = 0.5 * totalBiomass;
-      var co2Kg = carbonStored * 3.6663;
+      var rho = parseFloat(woodDensity);
+      if (!Number.isFinite(rho) || rho < 0.15 || rho > 1.35) rho = 0.6;
+      var dbhCm = g / Math.PI;
+      var dbhM = dbhCm / 100.0;
+
+      function raw(d, ht) {
+        if (d <= 0 || ht <= 0) return { agb: 0, bgb: 0, bio: 0, c: 0, co2: 0 };
+        var agb = 0.0673 * Math.pow(rho * d * d * ht, 0.976);
+        var bgb = 0.24 * agb;
+        var bio = agb + bgb;
+        var c = 0.47 * bio;
+        return { agb: agb, bgb: bgb, bio: bio, c: c, co2: c * (44.0 / 12.0) };
+      }
+
+      var cur = raw(dbhCm, h);
+      var sCls = this.statusClass(healthStatus || "Healthy");
+      var hf = sCls === "lost" || sCls === "dead" ? 0 : sCls === "critical" ? 0.25 : sCls === "attention" ? 0.65 : 1.0;
+      var annualC = 0;
+      if (dbhCm > 0 && h > 0 && hf > 0) {
+        var taper = dbhCm <= 45 ? 1.0 : dbhCm <= 80 ? 0.72 : 0.48;
+        var sap = dbhCm < 8 ? 0.7 : 1.0;
+        var nxt = raw(dbhCm + 0.75 * taper * sap, h + 0.35 * taper * (h >= 18 ? 0.35 : 0.75));
+        annualC = Math.max(0, Math.min(140, (nxt.c - cur.c) * hf));
+      }
+      var annualCo2 = annualC * (44.0 / 12.0);
+      var annualO2 = annualC * (32.0 / 12.0);
+
       return {
+        dbh_cm: dbhCm,
         dbh_m: dbhM,
-        agb_kg: agb,
-        bgb_kg: bgb,
-        total_biomass_kg: totalBiomass,
-        carbon_stored_kg: carbonStored,
-        co2_sequestered_kg: co2Kg,
-        co2_sequestered_tons: co2Kg / 1000.0,
+        agb_kg: cur.agb,
+        bgb_kg: cur.bgb,
+        total_biomass_kg: cur.bio,
+        carbon_stored_kg: cur.c,
+        co2_stored_kg: cur.co2,
+        co2_stored_tons: cur.co2 / 1000.0,
+        annual_co2_kg: annualCo2,
+        annual_o2_kg: annualO2,
       };
     },
   };
 
-  // Global graceful fallback if an external photo fails to load
   document.addEventListener(
     "error",
     function (ev) {
@@ -143,7 +165,6 @@
     true
   );
 
-  // Mobile navigation toggle & flash alert dismissal
   document.addEventListener("DOMContentLoaded", function () {
     var navToggle = document.getElementById("navToggle");
     var navLinks = document.getElementById("navLinks");
