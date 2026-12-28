@@ -101,6 +101,19 @@
     function stashForLogin() {
       try {
         sessionStorage.setItem("bmsitm_agent_profile", JSON.stringify(activeProfile));
+        sessionStorage.setItem("bmsitm_agent_survey", JSON.stringify({
+          lat: optLatEl ? optLatEl.value : "",
+          lng: optLngEl ? optLngEl.value : "",
+          gpsSource: gpsSource,
+          gpsAccuracyM: gpsAccuracyM,
+          zone: document.getElementById("optZone") ? document.getElementById("optZone").value : "",
+          locDesc: document.getElementById("optLocDesc") ? document.getElementById("optLocDesc").value : "",
+          height: document.getElementById("optHeight") ? document.getElementById("optHeight").value : "",
+          girth: document.getElementById("optGirth") ? document.getElementById("optGirth").value : "",
+          health: document.getElementById("optHealth") ? document.getElementById("optHealth").value : "Healthy",
+          remarks: document.getElementById("optRemarks") ? document.getElementById("optRemarks").value : "",
+          confirmed: !!(confirmCheck && confirmCheck.checked),
+        }));
       } catch (_e) {}
       return new Promise(function (resolve) {
         if (!stagedPhotos.length) return resolve();
@@ -108,7 +121,8 @@
           if (!db) return resolve();
           try {
             var tx = db.transaction("items", "readwrite");
-            tx.objectStore("items").put({ file: stagedPhotos[0].file, organ: stagedPhotos[0].organ }, "photo");
+            var payload = stagedPhotos.map(function (p) { return { file: p.file, organ: p.organ }; });
+            tx.objectStore("items").put(payload, "photos");
             tx.oncomplete = resolve;
             tx.onerror = resolve;
           } catch (_e) { resolve(); }
@@ -118,9 +132,12 @@
 
     function restoreAfterLogin() {
       var saved = null;
+      var savedSurvey = null;
       try {
         saved = sessionStorage.getItem("bmsitm_agent_profile");
         if (saved) sessionStorage.removeItem("bmsitm_agent_profile");
+        savedSurvey = sessionStorage.getItem("bmsitm_agent_survey");
+        if (savedSurvey) sessionStorage.removeItem("bmsitm_agent_survey");
       } catch (_e) {}
       if (!saved) return;
       try {
@@ -130,16 +147,38 @@
           renderProfile(parsed);
         }
       } catch (_e) {}
+      if (savedSurvey) {
+        try {
+          var sv = JSON.parse(savedSurvey);
+          if (optLatEl && sv.lat) optLatEl.value = sv.lat;
+          if (optLngEl && sv.lng) optLngEl.value = sv.lng;
+          gpsSource = sv.gpsSource || "";
+          gpsAccuracyM = sv.gpsAccuracyM || "";
+          updateOsmPreviewLink();
+          if (document.getElementById("optZone") && sv.zone) document.getElementById("optZone").value = sv.zone;
+          if (document.getElementById("optLocDesc") && sv.locDesc) document.getElementById("optLocDesc").value = sv.locDesc;
+          if (document.getElementById("optHeight") && sv.height) document.getElementById("optHeight").value = sv.height;
+          if (document.getElementById("optGirth") && sv.girth) document.getElementById("optGirth").value = sv.girth;
+          if (document.getElementById("optHealth") && sv.health) document.getElementById("optHealth").value = sv.health;
+          if (document.getElementById("optRemarks") && sv.remarks) document.getElementById("optRemarks").value = sv.remarks;
+          if (confirmCheck && sv.confirmed) {
+            confirmCheck.checked = true;
+            syncConfirmGate();
+          }
+        } catch (_e) {}
+      }
       openStore(function (db) {
         if (!db) return;
         try {
           var tx = db.transaction("items", "readwrite");
           var store = tx.objectStore("items");
-          var req = store.get("photo");
+          var req = store.get("photos");
           req.onsuccess = function () {
-            if (req.result && req.result.file) {
-              store.delete("photo");
-              addFiles([req.result.file], req.result.organ || "leaf");
+            if (Array.isArray(req.result) && req.result.length) {
+              store.delete("photos");
+              req.result.forEach(function (item) {
+                if (item && item.file) addFiles([item.file], item.organ || "leaf");
+              });
             }
           };
         } catch (_e) {}

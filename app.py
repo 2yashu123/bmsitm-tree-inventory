@@ -76,6 +76,7 @@ from services.botanical_ai import (
 from services.db import (
     create_auto_sqlite_backup,
     export_backup_payload,
+    flush_sqlite_db,
     get_storage_backend_info,
     init_schema,
     inspect_table_counts,
@@ -1799,6 +1800,7 @@ def api_ai_agent_save() -> Response:
                     wood_density=safe_float(wood_density, 0.0) or None,
                     health_status=health_status, calculation_date=now_ts,
                 )
+        flush_sqlite_db(DB_PATH, DATABASE_URL)
         create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -2435,6 +2437,7 @@ def _handle_add_tree_post() -> str | Response:
                     notes="Logged directly as lost historical record during survey.",
                     log_inspection=False, inspector_name=created_by,
                 )
+        flush_sqlite_db(DB_PATH, DATABASE_URL)
         create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
 
         flash(f"Verified tree record {tree_code} ({common_name}) saved permanently with QR tag!", "success")
@@ -2596,6 +2599,7 @@ def edit_tree(tree_id: int) -> str | Response:
                     log_inspection=True,
                     inspector_name=user["username"] if user else "",
                 )
+        flush_sqlite_db(DB_PATH, DATABASE_URL)
         create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
         flash(f"Tree record {tree_code} updated.", "success")
         return redirect(url_for("tree_profile", tree_id=tree_id))
@@ -2647,6 +2651,7 @@ def update_tree_photo(tree_id: int) -> Response:
             caption=caption or f"Uploaded by {who}", uploaded_by=who,
             inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
         )
+    flush_sqlite_db(DB_PATH, DATABASE_URL)
 
     flash("Original photograph saved permanently to the tree's photo history.", "success")
     return redirect(url_for("tree_profile", tree_id=tree_id))
@@ -2886,6 +2891,7 @@ def add_inspection(tree_id: int) -> Response:
             flash("Inspection recorded as Lost / Removed. High-Priority replacement zone auto-pinned!", "warning")
         else:
             flash("Health inspection logged and timeline updated.", "success")
+    flush_sqlite_db(DB_PATH, DATABASE_URL)
 
     return redirect(url_for("tree_profile", tree_id=tree_id))
 
@@ -3124,6 +3130,7 @@ def create_planting_zone() -> Response:
             ),
         )
     flash(f"Saved '{zone_name}' as a {priority}-priority Plantation Zone.", "success")
+    flush_sqlite_db(DB_PATH, DATABASE_URL)
     return redirect(url_for("planner"))
 
 
@@ -3214,6 +3221,7 @@ def update_planting_zone_status(zone_id: int) -> Response:
             """,
             (new_status, new_priority, selected_species or zone["selected_species"] or "", planted_date, planted_tree_id, now_ts, zone_id),
         )
+    flush_sqlite_db(DB_PATH, DATABASE_URL)
     return redirect(url_for("planner"))
 
 

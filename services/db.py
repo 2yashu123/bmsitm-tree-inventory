@@ -184,6 +184,7 @@ def open_connection(db_path: str, database_url: str | None = None) -> Iterator[_
         raw.row_factory = sqlite3.Row
         raw.execute("PRAGMA foreign_keys = ON;")
         raw.execute("PRAGMA journal_mode = WAL;")
+        raw.execute("PRAGMA synchronous = FULL;")
         conn = _CompatConnection(raw, backend="sqlite")
 
     try:
@@ -194,6 +195,19 @@ def open_connection(db_path: str, database_url: str | None = None) -> Iterator[_
         raise
     finally:
         conn.close()
+
+
+def flush_sqlite_db(db_path: str, database_url: str | None = None) -> None:
+    """Checkpoint WAL pages straight into the main SQLite file immediately after saves."""
+    if is_postgres_url(database_url) or not os.path.isfile(db_path):
+        return
+    raw = sqlite3.connect(db_path, timeout=20)
+    try:
+        raw.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    except Exception as exc:
+        logger.debug("SQLite WAL checkpoint skipped: %s", exc)
+    finally:
+        raw.close()
 
 
 # Additive idempotent migrations — existing databases keep 100% of their records.
