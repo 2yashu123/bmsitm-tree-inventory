@@ -45,24 +45,117 @@
     var activeTab = "overview";
     var gpsSource = "";
     var gpsAccuracyM = "";
+    var isSaving = false;
     var confirmCheck = document.getElementById("speciesConfirmedCheck");
+    var saveGateHint = document.getElementById("saveGateHint");
     var optOsmLink = document.getElementById("optOsmLink");
     var optLatEl = document.getElementById("optLat");
     var optLngEl = document.getElementById("optLng");
+    var optGpsBtn = document.getElementById("optGpsBtn");
+    var optGpsStatus = document.getElementById("optGpsStatus");
+    var pickerMapEl = document.getElementById("agentPickerMap");
+    var pickerMap = null;
+    var pickerMarker = null;
+
+    function hasValidCoords() {
+      if (!optLatEl || !optLngEl) return false;
+      var rawLa = optLatEl.value.trim();
+      var rawLn = optLngEl.value.trim();
+      if (!rawLa || !rawLn) return false;
+      var la = parseFloat(rawLa);
+      var ln = parseFloat(rawLn);
+      return Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180;
+    }
 
     function syncConfirmGate() {
       if (!saveBtn) return;
-      saveBtn.disabled = !(activeProfile && confirmCheck && confirmCheck.checked);
+      var coordsOk = hasValidCoords();
+      var confOk = !!(confirmCheck && confirmCheck.checked);
+      saveBtn.disabled = isSaving || !(activeProfile && coordsOk && confOk);
+      if (saveGateHint) {
+        if (!coordsOk && !confOk) {
+          saveGateHint.style.color = "#fde68a";
+          saveGateHint.textContent = "To enable Save: capture GPS (or click the tree spot on the map) AND tick Confirm Species Identification.";
+        } else if (!coordsOk) {
+          saveGateHint.style.color = "#fde68a";
+          saveGateHint.textContent = "GPS coordinates required: click Capture GPS or click the exact tree spot on the map above.";
+        } else if (!confOk) {
+          saveGateHint.style.color = "#fde68a";
+          saveGateHint.textContent = "Almost ready — tick Confirm Species Identification above to enable Save.";
+        } else {
+          saveGateHint.style.color = "#6ee7b7";
+          saveGateHint.textContent = "Ready to save to SQLite and pin on the campus GIS map.";
+        }
+      }
     }
     if (confirmCheck) {
       confirmCheck.addEventListener("change", syncConfirmGate);
     }
 
+    function ensurePickerMap() {
+      if (!pickerMapEl || typeof L === "undefined") {
+        if (pickerMapEl && !pickerMap) {
+          pickerMapEl.innerHTML = '<div class="map-fallback" style="padding:1.25rem;color:#a7f3d0;">Interactive map tiles unavailable offline. Use Capture GPS or enter coordinates manually.</div>';
+        }
+        return;
+      }
+      if (!pickerMap) {
+        var baseLayers = window.ECOCANOPY.createBaseLayers();
+        pickerMap = L.map("agentPickerMap", {
+          center: window.ECOCANOPY.MAP_CENTER,
+          zoom: 16,
+          layers: [baseLayers["Street Map"]],
+        });
+        L.control.layers(baseLayers, null, { position: "topright" }).addTo(pickerMap);
+        pickerMap.on("click", function (ev) {
+          applyCoords(ev.latlng.lat, ev.latlng.lng, false, "Manual", "");
+          if (optGpsStatus) {
+            optGpsStatus.textContent =
+              "Location selected on map: " + ev.latlng.lat.toFixed(6) + ", " + ev.latlng.lng.toFixed(6) + " (Manual — drag pin to adjust).";
+          }
+        });
+      }
+      setTimeout(function () {
+        if (pickerMap) pickerMap.invalidateSize();
+      }, 150);
+    }
+
+    function applyCoords(latNum, lngNum, panToPin, srcLabel, accVal) {
+      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
+      if (optLatEl) optLatEl.value = latNum.toFixed(6);
+      if (optLngEl) optLngEl.value = lngNum.toFixed(6);
+      gpsSource = srcLabel || "Manual";
+      gpsAccuracyM = (accVal !== undefined && accVal !== null && accVal !== "") ? String(accVal) : "";
+      updateOsmPreviewLink();
+      ensurePickerMap();
+      if (pickerMap && typeof L !== "undefined") {
+        if (!pickerMarker) {
+          pickerMarker = L.marker([latNum, lngNum], {
+            icon: window.ECOCANOPY.makePickerIcon(),
+            draggable: true,
+          }).addTo(pickerMap);
+          pickerMarker.on("dragend", function () {
+            var pos = pickerMarker.getLatLng();
+            applyCoords(pos.lat, pos.lng, false, "Manual", "");
+            if (optGpsStatus) {
+              optGpsStatus.textContent =
+                "Pin moved to: " + pos.lat.toFixed(6) + ", " + pos.lng.toFixed(6) + " (Manual adjustment).";
+            }
+          });
+        } else {
+          pickerMarker.setLatLng([latNum, lngNum]);
+          if (!pickerMap.hasLayer(pickerMarker)) pickerMarker.addTo(pickerMap);
+        }
+        if (panToPin) pickerMap.setView([latNum, lngNum], 18);
+      }
+      syncConfirmGate();
+    }
+
     function updateOsmPreviewLink() {
       if (!optOsmLink || !optLatEl || !optLngEl) return;
-      var la = parseFloat(optLatEl.value);
-      var ln = parseFloat(optLngEl.value);
-      if (Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180) {
+      if (hasValidCoords()) {
+        var la = parseFloat(optLatEl.value);
+        var ln = parseFloat(optLngEl.value);
         optOsmLink.href = "https://www.openstreetmap.org/?mlat=" + la.toFixed(6) + "&mlon=" + ln.toFixed(6) + "#map=19/" + la.toFixed(6) + "/" + ln.toFixed(6);
         optOsmLink.classList.remove("hidden");
       } else {
@@ -72,15 +165,34 @@
     [optLatEl, optLngEl].forEach(function (inp) {
       if (!inp) return;
       inp.addEventListener("input", function () {
-        if (optLatEl.value.trim() && optLngEl.value.trim()) {
+        if (hasValidCoords()) {
           gpsSource = "Manual";
           gpsAccuracyM = "";
+          var la = parseFloat(optLatEl.value);
+          var ln = parseFloat(optLngEl.value);
+          if (pickerMap && typeof L !== "undefined") {
+            if (!pickerMarker) {
+              pickerMarker = L.marker([la, ln], {
+                icon: window.ECOCANOPY.makePickerIcon(),
+                draggable: true,
+              }).addTo(pickerMap);
+              pickerMarker.on("dragend", function () {
+                var pos = pickerMarker.getLatLng();
+                applyCoords(pos.lat, pos.lng, false, "Manual", "");
+              });
+            } else {
+              pickerMarker.setLatLng([la, ln]);
+            }
+            pickerMap.setView([la, ln], Math.max(pickerMap.getZoom(), 17));
+          }
           if (optGpsStatus) optGpsStatus.textContent = "GPS source: Manually entered coordinates.";
         } else {
           gpsSource = "";
           gpsAccuracyM = "";
+          if (pickerMap && pickerMarker) pickerMap.removeLayer(pickerMarker);
         }
         updateOsmPreviewLink();
+        syncConfirmGate();
       });
     });
 
@@ -150,21 +262,19 @@
       if (savedSurvey) {
         try {
           var sv = JSON.parse(savedSurvey);
-          if (optLatEl && sv.lat) optLatEl.value = sv.lat;
-          if (optLngEl && sv.lng) optLngEl.value = sv.lng;
-          gpsSource = sv.gpsSource || "";
-          gpsAccuracyM = sv.gpsAccuracyM || "";
-          updateOsmPreviewLink();
           if (document.getElementById("optZone") && sv.zone) document.getElementById("optZone").value = sv.zone;
           if (document.getElementById("optLocDesc") && sv.locDesc) document.getElementById("optLocDesc").value = sv.locDesc;
           if (document.getElementById("optHeight") && sv.height) document.getElementById("optHeight").value = sv.height;
           if (document.getElementById("optGirth") && sv.girth) document.getElementById("optGirth").value = sv.girth;
           if (document.getElementById("optHealth") && sv.health) document.getElementById("optHealth").value = sv.health;
           if (document.getElementById("optRemarks") && sv.remarks) document.getElementById("optRemarks").value = sv.remarks;
+          if (sv.lat && sv.lng && Number.isFinite(parseFloat(sv.lat)) && Number.isFinite(parseFloat(sv.lng))) {
+            applyCoords(parseFloat(sv.lat), parseFloat(sv.lng), true, sv.gpsSource || "Manual", sv.gpsAccuracyM || "");
+          }
           if (confirmCheck && sv.confirmed) {
             confirmCheck.checked = true;
-            syncConfirmGate();
           }
+          syncConfirmGate();
         } catch (_e) {}
       }
       openStore(function (db) {
@@ -301,8 +411,12 @@
       if (confirmCheck) confirmCheck.checked = false;
       gpsSource = "";
       gpsAccuracyM = "";
+      isSaving = false;
+      if (optLatEl) optLatEl.value = "";
+      if (optLngEl) optLngEl.value = "";
+      if (pickerMap && pickerMarker) pickerMap.removeLayer(pickerMarker);
       if (optOsmLink) optOsmLink.classList.add("hidden");
-      saveBtn.disabled = true;
+      syncConfirmGate();
       saveBtn.textContent = "💾 Save to Campus Inventory";
     }
     if (resetBtn) resetBtn.addEventListener("click", resetAll);
@@ -497,8 +611,9 @@
 
       renderTab(activeTab);
       if (confirmCheck) confirmCheck.checked = false;
-      syncConfirmGate();
       profSection.classList.remove("hidden");
+      ensurePickerMap();
+      syncConfirmGate();
       profSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
@@ -649,13 +764,12 @@
     if (lookupBtn) lookupBtn.addEventListener("click", runLookup);
     if (lookupInput) lookupInput.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); runLookup(); } });
 
-    // Optional GPS capture inside campus survey section
-    var optGpsBtn = document.getElementById("optGpsBtn");
-    var optGpsStatus = document.getElementById("optGpsStatus");
+    // Browser GPS capture synced directly to the Leaflet picker map
     if (optGpsBtn) {
       optGpsBtn.addEventListener("click", function () {
         if (!navigator.geolocation) {
-          if (optGpsStatus) optGpsStatus.textContent = "Geolocation unavailable in this browser — enter coordinates manually or leave blank (Pending GPS).";
+          if (optGpsStatus) optGpsStatus.textContent = "Geolocation unavailable in this browser — click the exact tree spot on the map below.";
+          ensurePickerMap();
           return;
         }
         optGpsBtn.disabled = true;
@@ -664,36 +778,48 @@
           function (pos) {
             optGpsBtn.disabled = false;
             var acc = Math.round((pos.coords.accuracy || 0) * 10) / 10;
-            optLatEl.value = pos.coords.latitude.toFixed(6);
-            optLngEl.value = pos.coords.longitude.toFixed(6);
-            gpsSource = "GPS";
-            gpsAccuracyM = String(acc);
-            updateOsmPreviewLink();
-            if (optGpsStatus) optGpsStatus.textContent = "Captured real GPS (±" + Math.round(acc) + " m accuracy) — source: GPS.";
+            applyCoords(pos.coords.latitude, pos.coords.longitude, true, "GPS", acc);
+            if (optGpsStatus) {
+              optGpsStatus.textContent =
+                "Captured real GPS: " + pos.coords.latitude.toFixed(6) + ", " + pos.coords.longitude.toFixed(6) +
+                " (±" + Math.round(acc) + " m). Drag the pin or click the map if you need to fine-tune the exact trunk position.";
+            }
           },
           function (err) {
             optGpsBtn.disabled = false;
-            gpsSource = "";
-            gpsAccuracyM = "";
-            if (optGpsStatus) optGpsStatus.textContent = "Location permission denied or unavailable (" + (err.message || "error") + "). Enter latitude/longitude manually or leave blank as Pending.";
+            ensurePickerMap();
+            if (optGpsStatus) {
+              optGpsStatus.textContent =
+                "GPS permission denied or unavailable (" + (err.message || "error") + "). Click the exact tree position directly on the map below.";
+            }
           },
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
       });
     }
 
-    // Save to Campus Inventory (only after explicit species confirmation!)
+    // Save to Campus Inventory (mandatory species confirmation + real GPS + duplicate-submit guard!)
     if (saveBtn) {
       saveBtn.addEventListener("click", function () {
-        if (!activeProfile) return;
+        if (!activeProfile || isSaving) return;
+        if (!hasValidCoords()) {
+          saveBanner.className = "studio-notice error";
+          saveBanner.textContent = "GPS coordinates are required. Click 'Capture GPS' or click the exact tree location on the map before saving.";
+          saveBanner.classList.remove("hidden");
+          syncConfirmGate();
+          return;
+        }
         if (!confirmCheck || !confirmCheck.checked) {
           saveBanner.className = "studio-notice error";
           saveBanner.textContent = "Please tick 'Confirm Species Identification' before saving this tree to SQLite.";
           saveBanner.classList.remove("hidden");
+          syncConfirmGate();
           return;
         }
+        isSaving = true;
         saveBtn.disabled = true;
-        saveBtn.textContent = "Saving record...";
+        saveBtn.textContent = "Saving to SQLite...";
+        saveBanner.classList.add("hidden");
         var fd = new FormData();
         fd.append("species_confirmed", "1");
         fd.append("profile_json", JSON.stringify(activeProfile));
@@ -707,7 +833,7 @@
         }
         fd.append("latitude", (optLatEl.value || "").trim());
         fd.append("longitude", (optLngEl.value || "").trim());
-        fd.append("gps_source", (optLatEl.value.trim() && optLngEl.value.trim()) ? (gpsSource || "Manual") : "");
+        fd.append("gps_source", gpsSource || "Manual");
         fd.append("gps_accuracy_m", gpsAccuracyM || "");
         fd.append("zone_name", (document.getElementById("optZone").value || "").trim());
         fd.append("location_description", (document.getElementById("optLocDesc").value || "").trim());
@@ -730,33 +856,40 @@
           })
           .then(function (res) {
             if (res.status === 401 && res.data.auth_required) {
+              isSaving = false;
               stashForLogin().then(function () { window.location.href = res.data.login_url; });
               return;
             }
             if (res.status >= 400 || !res.data.ok) {
-              saveBtn.disabled = false;
+              isSaving = false;
+              syncConfirmGate();
               saveBtn.textContent = "💾 Save to Campus Inventory";
               saveBanner.className = "studio-notice error";
               saveBanner.textContent = res.data.error || "Could not save tree record.";
               saveBanner.classList.remove("hidden");
               return;
             }
+            // Keep button locked after success to prevent duplicate inserts for the same identification.
+            saveBtn.disabled = true;
             saveBtn.textContent = "✓ Saved as " + res.data.tree_code;
             saveBanner.className = "studio-notice success";
             saveBanner.innerHTML =
-              "<strong>Saved permanently!</strong> Assigned Tree ID <strong>" + esc(res.data.tree_code) +
-              "</strong> &bull; Field Survey Status: <strong>" + esc(res.data.field_data_status) +
-              '</strong> &bull; <a href="' + esc(res.data.profile_url) + '" style="color:#6ee7b7;text-decoration:underline;font-weight:700;">Open Complete Profile &rarr;</a>';
+              "<strong>Saved &amp; verified in SQLite!</strong> Tree ID <strong>" + esc(res.data.tree_code) +
+              "</strong> &bull; GPS: <strong>" + Number(res.data.latitude).toFixed(5) + ", " + Number(res.data.longitude).toFixed(5) +
+              "</strong> (" + esc(res.data.gps_source) + ") &bull; Field Status: <strong>" + esc(res.data.field_data_status) +
+              '</strong> &bull; <a href="' + esc(res.data.profile_url) + '" style="color:#6ee7b7;text-decoration:underline;font-weight:700;">Open Profile &rarr;</a>' +
+              ' &bull; <a href="' + esc(res.data.map_url) + '" style="color:#93c5fd;text-decoration:underline;font-weight:700;">Pin on Map &rarr;</a>';
             saveBanner.classList.remove("hidden");
             qrBtn.href = res.data.qr_url;
             qrBtn.classList.remove("hidden");
             viewMapBtn.href = res.data.map_url;
           })
           .catch(function () {
-            saveBtn.disabled = false;
+            isSaving = false;
+            syncConfirmGate();
             saveBtn.textContent = "💾 Save to Campus Inventory";
             saveBanner.className = "studio-notice error";
-            saveBanner.textContent = "Network error while saving.";
+            saveBanner.textContent = "Network error while saving. Please retry.";
             saveBanner.classList.remove("hidden");
           });
       });

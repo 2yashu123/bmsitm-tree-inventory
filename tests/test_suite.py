@@ -675,9 +675,24 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(r_unconf.status_code, 400)
         self.assertIn("confirm", r_unconf.get_json()["error"].lower())
 
-        # 5b. Authenticated confirmed save with NO GPS / NO height / NO girth marks 'Pending Field Survey'
-        #     and saves additional uploaded photographs into tree_photos.
+        # 5b. Missing GPS coordinates are rejected (HTTP 400 — mandatory for verified campus trees)
         extra_photo = _make_jpeg_bytes((110, 82, 55), size=(300, 220))
+        r_no_gps = self.client.post(
+            "/api/ai-agent/save",
+            data={
+                "species_confirmed": "1",
+                "profile_json": json.dumps(prof),
+                "photo": (io.BytesIO(raw_photo), "auto_neem.jpg"),
+                "photo_type": "leaf",
+            },
+            headers={"X-CSRFToken": tok},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_no_gps.status_code, 400)
+        self.assertIn("gps", r_no_gps.get_json()["error"].lower())
+
+        # 5c. Authenticated confirmed save with REAL GPS & unmeasured height/girth
+        #     marks 'Pending Field Survey' and stores primary + additional photos in tree_photos.
         r_save = self.client.post(
             "/api/ai-agent/save",
             data={
@@ -687,6 +702,13 @@ class TestBMSITMTreeSystem(unittest.TestCase):
                 "photo_type": "leaf",
                 "additional_photos": (io.BytesIO(extra_photo), "auto_neem_bark.jpg"),
                 "additional_photo_types": "bark",
+                "latitude": "13.133250",
+                "longitude": "77.568620",
+                "gps_source": "GPS",
+                "gps_accuracy_m": "5.4",
+                "zone_name": "Academic Block Lawn",
+                "location_description": "Near Academic Block east steps",
+                "remarks": "Verified on site.",
             },
             headers={"X-CSRFToken": tok},
             content_type="multipart/form-data",
@@ -696,6 +718,7 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertTrue(saved["ok"])
         self.assertEqual(saved["tree_code"], "BMS-T001")
         self.assertEqual(saved["field_data_status"], "Pending Field Survey")
+        self.assertEqual(saved["map_url"], f"/#tree-{saved['tree_id']}")
         with self.mod.get_db() as conn:
             ph_types = [
                 r["photo_type"]
@@ -703,21 +726,33 @@ class TestBMSITMTreeSystem(unittest.TestCase):
             ]
             self.assertEqual(ph_types, ["leaf", "bark"])
 
-        # Confirm NO fake marker plotted on campus map & pending inspection counter visible
+        # Verify GET /api/trees returns the real saved SQLite tree & Leaflet picker exists on /add
+        self.assertIn("agentPickerMap", html_ai)
+        api_trees_resp = self.client.get("/api/trees")
+        self.assertEqual(api_trees_resp.status_code, 200)
+        api_trees_json = api_trees_resp.get_json()
+        self.assertEqual(api_trees_json["count"], 1)
+        self.assertEqual(api_trees_json["trees"][0]["tree_code"], "BMS-T001")
+        self.assertAlmostEqual(api_trees_json["trees"][0]["latitude"], 13.13325, places=5)
+        self.assertEqual(api_trees_json["trees"][0]["gps_source"], "GPS")
+
+        # Confirm dashboard shows 'Insufficient data' honestly when height/girth are missing
         dash_html = self.client.get("/").get_data(as_text=True)
-        self.assertIn("1 pending GPS", dash_html)
-        self.assertIn("GPS Pending", dash_html)
+        self.assertIn("BMS-T001", dash_html)
         self.assertIn("1 pending inspection", dash_html)
+        self.assertIn("Insufficient data", dash_html)
+        self.assertIn("0/1 living trees measured", dash_html)
+        self.assertEqual(
+            self.client.get("/api/search", query_string={"q": "BMS-T001"}).get_json()["count"], 1
+        )
         prof_html = self.client.get(saved["profile_url"]).get_data(as_text=True)
-        self.assertIn("Pending GPS Survey", prof_html)
+        self.assertIn("13.13325", prof_html)
         self.assertIn("Pending field measurement", prof_html)
         self.assertEqual(self.client.get(saved["qr_url"]).status_code, 200)
         self.assertEqual(self.client.get("/reports/export/inventory.csv").status_code, 200)
-        self.assertIn(b"Pending", self.client.get("/reports/export/inventory.csv").data)
         self.assertEqual(self.client.get("/reports/export/inventory.pdf").status_code, 200)
 
-        # 6. Adding real GPS & measurements later updates field_data_status to 'Complete'
-        #    and writes normalized rows into gps_locations + environmental_records
+        # 6. Updating GPS & measurements updates /api/trees marker coordinates and logs environmental_records
         r_upd = self.client.post(
             f"/tree/{saved['tree_id']}/edit",
             data={
@@ -727,10 +762,9 @@ class TestBMSITMTreeSystem(unittest.TestCase):
                 "scientific_name": "Azadirachta indica",
                 "girth_cm": "115",
                 "height_m": "10.5",
-                "latitude": "13.133250",
-                "longitude": "77.568620",
-                "gps_source": "GPS",
-                "gps_accuracy_m": "5.4",
+                "latitude": "13.133410",
+                "longitude": "77.568810",
+                "gps_source": "Manual",
                 "location_description": "Near Academic Block east steps",
                 "remarks": "Verified on site.",
                 "zone_name": "Academic Block Lawn",
@@ -743,19 +777,43 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertEqual(r_upd.status_code, 200)
         upd_html = r_upd.get_data(as_text=True)
         self.assertIn("Complete", upd_html)
-        self.assertIn("13.13325", upd_html)
+        self.assertIn("13.13341", upd_html)
         self.assertIn("openstreetmap.org/?mlat=", upd_html)
         self.assertIn("Near Academic Block east steps", upd_html)
+        api_after_edit = self.client.get("/api/trees").get_json()["trees"][0]
+        self.assertAlmostEqual(api_after_edit["latitude"], 13.13341, places=5)
+        self.assertAlmostEqual(api_after_edit["longitude"], 77.56881, places=5)
 
         with self.mod.get_db() as conn:
-            gps_row = conn.execute("SELECT * FROM gps_locations WHERE tree_id = ?", (saved["tree_id"],)).fetchone()
-            self.assertIsNotNone(gps_row)
-            self.assertEqual(gps_row["location_source"], "GPS")
-            self.assertAlmostEqual(float(gps_row["gps_accuracy_m"]), 5.4, places=1)
+            gps_rows = conn.execute("SELECT * FROM gps_locations WHERE tree_id = ? ORDER BY id ASC", (saved["tree_id"],)).fetchall()
+            self.assertEqual(len(gps_rows), 2)
+            self.assertEqual(gps_rows[0]["location_source"], "GPS")
+            self.assertAlmostEqual(float(gps_rows[0]["gps_accuracy_m"]), 5.4, places=1)
+            self.assertEqual(gps_rows[1]["location_source"], "Manual")
             env_row = conn.execute("SELECT * FROM environmental_records WHERE tree_id = ?", (saved["tree_id"],)).fetchone()
             self.assertIsNotNone(env_row)
             self.assertEqual(int(env_row["is_estimated"]), 1)
             self.assertGreater(float(env_row["co2_equivalent_kg"]), 0.0)
+            expected_co2 = float(env_row["co2_equivalent_kg"])
+            expected_ann_co2 = float(env_row["annual_co2_kg"])
+            expected_ann_o2 = float(env_row["annual_o2_kg"])
+
+        # Verify dashboard cards now show exact DB-matched CO2e & Annual CO2/O2 with 1/1 trees
+        dash_after = self.client.get("/").get_data(as_text=True)
+        self.assertNotIn("Insufficient data", dash_after)
+        self.assertIn("1/1 trees", dash_after)
+        self.assertIn(f"{expected_co2:,.0f} kg CO₂e", dash_after)
+        self.assertIn(f"{expected_ann_co2:,.1f}", dash_after)
+        self.assertIn(f"{expected_ann_o2:,.1f} kg/yr", dash_after)
+
+        # Fresh direct SQLite connection (simulates Flask restart)
+        fresh = sqlite3.connect(str(Path(self._tmp.name) / "trees.db"))
+        try:
+            persisted = fresh.execute("SELECT tree_code, latitude, longitude FROM trees WHERE id = ?", (saved["tree_id"],)).fetchone()
+            self.assertEqual(persisted[0], "BMS-T001")
+            self.assertAlmostEqual(float(persisted[1]), 13.13341, places=5)
+        finally:
+            fresh.close()
 
         # Verify rolling automatic SQLite backup was created inside temp DATA_DIR/backups
         backups_dir = Path(self._tmp.name) / "backups"

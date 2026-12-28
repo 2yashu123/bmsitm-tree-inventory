@@ -82,13 +82,23 @@
   </div>
   <div class="kpi-card kpi-co2">
     <div class="kpi-top"><span class="kpi-label">Total CO₂e Stored (Est.)</span><span class="kpi-icon" aria-hidden="true">C</span></div>
-    <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.82rem;">t</small></span>
-    <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg &bull; Carbon: {{ summary.active_carbon_kg|num(0) }} kg C</span>
+    {% if summary.co2_measured_count > 0 %}
+      <span class="kpi-value">{{ summary.active_co2_tons|num(2) }} <small style="font-size:0.82rem;">t</small></span>
+      <span class="kpi-meta">{{ summary.active_co2_kg|num(0) }} kg CO₂e (est.) &bull; {{ summary.co2_measured_count }}/{{ summary.active_trees }} trees &bull; {{ summary.active_carbon_kg|num(0) }} kg C</span>
+    {% else %}
+      <span class="kpi-value" style="font-size:1.3rem;">Insufficient data</span>
+      <span class="kpi-meta">{% if summary.active_trees > 0 %}0/{{ summary.active_trees }} living trees measured &bull; add height &amp; girth{% else %}No measured living trees yet{% endif %}</span>
+    {% endif %}
   </div>
   <div class="kpi-card kpi-healthy">
     <div class="kpi-top"><span class="kpi-label">Annual CO₂ / O₂ (Est.)</span><span class="kpi-icon" aria-hidden="true">O₂</span></div>
-    <span class="kpi-value">{{ summary.annual_co2_kg|num(0) }} <small style="font-size:0.75rem;">kg/yr</small></span>
-    <span class="kpi-meta">Est. O₂: <strong>{{ summary.annual_o2_kg|num(0) }} kg/yr</strong> &bull; Biomass: {{ summary.active_biomass_kg|num(0) }} kg</span>
+    {% if summary.annual_measured_count > 0 %}
+      <span class="kpi-value">{{ summary.annual_co2_kg|num(1) }} <small style="font-size:0.75rem;">kg/yr</small></span>
+      <span class="kpi-meta">Est. O₂: <strong>{{ summary.annual_o2_kg|num(1) }} kg/yr</strong> &bull; {{ summary.annual_measured_count }}/{{ summary.active_trees }} trees</span>
+    {% else %}
+      <span class="kpi-value" style="font-size:1.3rem;">Insufficient data</span>
+      <span class="kpi-meta">{% if summary.active_trees > 0 %}Add height &amp; girth &bull; 0/{{ summary.active_trees }} trees included{% else %}No measured living trees yet{% endif %}</span>
+    {% endif %}
   </div>
 </section>
 

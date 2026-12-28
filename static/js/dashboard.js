@@ -138,6 +138,7 @@
 
       if (map && markerLayer) {
         markerLayer.clearLayers();
+        var markerById = {};
         matchedTrees.forEach(function (t) {
           var sCls = window.ECOCANOPY.statusClass(t.health_status);
           var marker = L.marker([t.latitude, t.longitude], {
@@ -153,6 +154,8 @@
             "<p><em>" + esc(t.scientific_name) + "</em>" + (t.kannada_name ? " • " + esc(t.kannada_name) : "") + "</p>" +
             '<img class="map-popup-img" src="' + esc(t.photo_url || placeholder) + '" alt="' + esc(t.common_name) + '" loading="lazy">' +
             "<p><strong>Zone:</strong> " + esc(t.zone_name) + " (" + esc(srcTag) + ")</p>" +
+            "<p><strong>GPS:</strong> " + Number(t.latitude).toFixed(5) + ", " + Number(t.longitude).toFixed(5) +
+            (t.gps_source ? " (" + esc(t.gps_source) + ")" : "") + "</p>" +
             "<p><strong>CO₂e Stored:</strong> " + Number(t.co2_kg).toFixed(0) + " kg &bull; <strong>Est. Annual:</strong> " + Number(t.annual_co2_kg || 0).toFixed(1) + " kg/yr</p>" +
             '<div class="flex-wrap" style="margin-top:8px;">' +
             '<a class="btn btn-primary btn-sm" style="flex:1;color:#fff;" href="' + esc(t.profile_url) + '">Profile &amp; QR</a>' +
@@ -162,6 +165,7 @@
           marker.bindPopup(popupHtml, { maxWidth: 300 });
           marker.on("click", function () { showTreeInDetailPanel(t); });
           markerLayer.addLayer(marker);
+          markerById[String(t.id)] = { marker: marker, tree: t };
           bounds.push([t.latitude, t.longitude]);
         });
 
@@ -190,7 +194,13 @@
           });
         }
 
-        if (autoFit && bounds.length > 0) {
+        var hashMatch = (window.location.hash || "").match(/^#tree-(\d+)$/);
+        var focusedEntry = hashMatch ? markerById[hashMatch[1]] : null;
+        if (focusedEntry && autoFit) {
+          map.setView([focusedEntry.tree.latitude, focusedEntry.tree.longitude], 18);
+          focusedEntry.marker.openPopup();
+          showTreeInDetailPanel(focusedEntry.tree);
+        } else if (autoFit && bounds.length > 0) {
           map.fitBounds(bounds, { padding: [42, 42], maxZoom: 17 });
         } else if (autoFit) {
           map.setView(window.ECOCANOPY.MAP_CENTER, 16);
@@ -215,6 +225,23 @@
       if (sourceSelect) sourceSelect.value = "All";
       if (searchInput) searchInput.value = "";
       renderAll(true);
+
+    // Sync Leaflet markers directly with live SQLite JSON endpoint (/api/trees).
+    function refreshMapFromApi(autoFit) {
+      fetch("/api/trees", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.trees)) return;
+          trees = data.trees;
+          if (Array.isArray(data.zones)) zones = data.zones;
+          renderAll(!!autoFit);
+        })
+        .catch(function () {});
+    }
+    refreshMapFromApi(true);
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) refreshMapFromApi(true);
+    });
     }
 
     if (mapEl && typeof L !== "undefined") {
@@ -240,6 +267,23 @@
 
     renderAll(true);
 
+    // Sync Leaflet markers directly with live SQLite JSON endpoint (/api/trees).
+    function refreshMapFromApi(autoFit) {
+      fetch("/api/trees", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.trees)) return;
+          trees = data.trees;
+          if (Array.isArray(data.zones)) zones = data.zones;
+          renderAll(!!autoFit);
+        })
+        .catch(function () {});
+    }
+    refreshMapFromApi(true);
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) refreshMapFromApi(true);
+    });
+
     // -----------------------------------------------------------------------
     // 7 Interactive Clickable Charts (Chart.js)
     // -----------------------------------------------------------------------
@@ -250,6 +294,23 @@
       if (opts.zone && zoneSelect) zoneSelect.value = opts.zone;
       if (opts.search !== undefined && searchInput) searchInput.value = opts.search;
       renderAll(true);
+
+    // Sync Leaflet markers directly with live SQLite JSON endpoint (/api/trees).
+    function refreshMapFromApi(autoFit) {
+      fetch("/api/trees", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.trees)) return;
+          trees = data.trees;
+          if (Array.isArray(data.zones)) zones = data.zones;
+          renderAll(!!autoFit);
+        })
+        .catch(function () {});
+    }
+    refreshMapFromApi(true);
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) refreshMapFromApi(true);
+    });
       var tblSection = document.getElementById("inventorySection");
       if (tblSection) tblSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }

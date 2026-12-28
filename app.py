@@ -668,7 +668,19 @@ def _record_environmental_snapshot(
             calculation_date or datetime.now().strftime("%Y-%m-%d %H:%M"),
         ),
     )
-    conn.execute("UPDATE trees SET dbh_cm = ? WHERE id = ?", (metrics["dbh_cm"], tree_id))
+    conn.execute(
+        """
+        UPDATE trees
+        SET dbh_cm = ?,
+            measurements_verified = 1,
+            field_data_status = CASE
+                WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 'Complete'
+                ELSE 'Pending Field Survey'
+            END
+        WHERE id = ?
+        """,
+        (metrics["dbh_cm"], tree_id),
+    )
 
 
 def mark_tree_as_lost(
@@ -1023,12 +1035,19 @@ def compute_canopy_summary(
     active_total = len(active_trees)
     healthy_pct = round((healthy_count / active_total) * 100.0, 1) if active_total else 0.0
 
-    active_co2_kg = round(sum(t["metrics"]["co2_stored_kg"] for t in active_trees), 2)
+    co2_measured_count = sum(1 for t in active_trees if t.get("has_measurements"))
+    annual_measured_count = sum(
+        1 for t in active_trees
+        if t.get("has_measurements") and t["metrics"]["annual_co2_kg"] > 0
+    )
+    missing_measurements_count = sum(1 for t in active_trees if not t.get("has_measurements"))
+
+    active_co2_kg = round(sum(t["metrics"]["co2_stored_kg"] for t in active_trees if t.get("has_measurements")), 2)
     active_co2_tons = round(active_co2_kg / 1000.0, 3)
-    active_biomass_kg = round(sum(t["metrics"]["total_biomass_kg"] for t in active_trees), 2)
-    active_carbon_kg = round(sum(t["metrics"]["carbon_stored_kg"] for t in active_trees), 2)
-    annual_co2_kg = round(sum(t["metrics"]["annual_co2_kg"] for t in active_trees), 2)
-    annual_o2_kg = round(sum(t["metrics"]["annual_o2_kg"] for t in active_trees), 2)
+    active_biomass_kg = round(sum(t["metrics"]["total_biomass_kg"] for t in active_trees if t.get("has_measurements")), 2)
+    active_carbon_kg = round(sum(t["metrics"]["carbon_stored_kg"] for t in active_trees if t.get("has_measurements")), 2)
+    annual_co2_kg = round(sum(t["metrics"]["annual_co2_kg"] for t in active_trees if t.get("has_measurements")), 2)
+    annual_o2_kg = round(sum(t["metrics"]["annual_o2_kg"] for t in active_trees if t.get("has_measurements")), 2)
 
     lost_co2_kg = round(sum(t["metrics"]["co2_stored_kg"] for t in lost_trees + dead_trees), 2)
     lost_carbon_kg = round(sum(t["metrics"]["carbon_stored_kg"] for t in lost_trees + dead_trees), 2)
@@ -1141,6 +1160,11 @@ def compute_canopy_summary(
         "active_carbon_kg": active_carbon_kg,
         "annual_co2_kg": annual_co2_kg,
         "annual_o2_kg": annual_o2_kg,
+        "co2_measured_count": co2_measured_count,
+        "annual_measured_count": annual_measured_count,
+        "missing_measurements_count": missing_measurements_count,
+        "has_co2_data": co2_measured_count > 0,
+        "has_annual_data": annual_measured_count > 0,
         "lost_co2_kg": lost_co2_kg,
         "lost_carbon_kg": lost_carbon_kg,
         "pending_replanting_zones": pending_zones,
@@ -1649,24 +1673,25 @@ def api_ai_agent_save() -> Response:
     species_epithet = _clean(basic.get("species_epithet"))
     species_category = normalize_category(_clean(basic.get("species_category")) or "Native")
 
-    # Optional field survey measurements — NEVER invent values when absent!
+    # Mandatory valid GPS coordinates for verified campus trees (captured via GPS or manual map pick).
     lat_raw = (request.form.get("latitude") or "").strip()
     lng_raw = (request.form.get("longitude") or "").strip()
-    has_gps = bool(lat_raw and lng_raw)
-    latitude: float | None = None
-    longitude: float | None = None
-    if has_gps:
-        lat_val = safe_float(lat_raw, 999.0)
-        lng_val = safe_float(lng_raw, 999.0)
-        if not (-90.0 <= lat_val <= 90.0) or not (-180.0 <= lng_val <= 180.0):
-            return jsonify({"error": "Provided GPS coordinates are out of range."}), 400
-        latitude = lat_val
-        longitude = lng_val
+    if not lat_raw or not lng_raw:
+        return jsonify({
+            "error": "GPS coordinates are required to save a verified campus tree. Click 'Capture GPS' or click the exact tree location on the map."
+        }), 400
+    lat_val = safe_float(lat_raw, 999.0)
+    lng_val = safe_float(lng_raw, 999.0)
+    if not (-90.0 <= lat_val <= 90.0) or not (-180.0 <= lng_val <= 180.0):
+        return jsonify({"error": "Provided GPS coordinates are out of range (Latitude -90..90, Longitude -180..180)."}), 400
+    has_gps = True
+    latitude: float | None = lat_val
+    longitude: float | None = lng_val
 
     gps_acc_raw = (request.form.get("gps_accuracy_m") or "").strip()
     gps_accuracy_m = safe_float(gps_acc_raw, None) if gps_acc_raw else None  # type: ignore[arg-type]
     gps_source_raw = (request.form.get("gps_source") or "").strip()
-    gps_source = ("GPS" if gps_source_raw.upper() == "GPS" else "Manual") if has_gps else ""
+    gps_source = "GPS" if gps_source_raw.upper() == "GPS" else "Manual"
 
     location_description = (request.form.get("location_description") or "").strip()
     remarks = (request.form.get("remarks") or "").strip()
@@ -1802,6 +1827,15 @@ def api_ai_agent_save() -> Response:
                 )
         flush_sqlite_db(DB_PATH, DATABASE_URL)
         create_auto_sqlite_backup(DB_PATH, DATABASE_URL, min_interval_sec=300)
+
+        # Verify committed record actually exists in SQLite before returning success.
+        with get_db() as verify_conn:
+            check_row = verify_conn.execute(
+                "SELECT id, tree_code, latitude, longitude, photo_path FROM trees WHERE id = ?",
+                (tree_id,),
+            ).fetchone()
+            if not check_row:
+                return jsonify({"error": "Database verification failed after save. Record was not found."}), 500
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
@@ -1811,6 +1845,10 @@ def api_ai_agent_save() -> Response:
         "ok": True,
         "tree_id": tree_id,
         "tree_code": tree_code,
+        "latitude": latitude,
+        "longitude": longitude,
+        "gps_source": gps_source,
+        "photo_path": photo_path,
         "field_data_status": field_data_status,
         "profile_url": url_for("tree_profile", tree_id=tree_id),
         "qr_url": url_for("print_qr_tag", tree_id=tree_id),
@@ -1975,6 +2013,93 @@ def api_search_suggest() -> Response:
 # ---------------------------------------------------------------------------
 
 
+def _serialize_map_tree(t: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": t["id"],
+        "tree_code": t["tree_code"],
+        "common_name": t["common_name"],
+        "short_name": t["common_name"].split("/")[0].strip(),
+        "scientific_name": t["scientific_name"],
+        "kannada_name": t["kannada_name"],
+        "family_name": t["family_name"],
+        "species_category": t["species_category"],
+        "health_status": t["health_status"],
+        "is_lost": t["is_lost"],
+        "is_dead": t["is_dead"],
+        "is_sample": t["is_sample"],
+        "record_source": t["record_source"],
+        "loss_reason": t["loss_reason"],
+        "loss_date": t["loss_date"],
+        "zone_name": t["zone_name"],
+        "location_description": t.get("location_description") or "",
+        "micro_environment": t["micro_environment"],
+        "ecological_uses": t["ecological_uses"],
+        "medicinal_uses": t["medicinal_uses"],
+        "environmental_benefits": t["environmental_benefits"],
+        "girth_cm": t["girth_cm"],
+        "height_m": t["height_m"],
+        "co2_kg": t["metrics"]["co2_stored_kg"],
+        "annual_co2_kg": t["metrics"]["annual_co2_kg"],
+        "annual_o2_kg": t["metrics"]["annual_o2_kg"],
+        "latitude": t["latitude"],
+        "longitude": t["longitude"],
+        "gps_source": t["gps_source"],
+        "gps_accuracy_m": t["gps_accuracy_m"],
+        "created_at": t.get("created_at") or "",
+        "updated_at": t.get("updated_at") or "",
+        "photo_url": t["photo_url"],
+        "navigate_url": t["navigate_url"],
+        "osm_url": t["osm_url"],
+        "profile_url": url_for("tree_profile", tree_id=t["id"]),
+    }
+
+
+@app.route("/api/trees")
+def api_trees() -> Response:
+    """Return actual saved campus trees (with valid GPS) from SQLite as JSON for Leaflet GIS."""
+    with get_db() as conn:
+        raw_trees = conn.execute("SELECT * FROM trees ORDER BY tree_code ASC").fetchall()
+        raw_zones = conn.execute(
+            "SELECT * FROM planting_zones ORDER BY CASE priority WHEN 'High' THEN 0 WHEN 'Medium' THEN 1 ELSE 2 END, id DESC"
+        ).fetchall()
+
+    trees = [enrich_tree_row(r) for r in raw_trees]
+    map_trees = [_serialize_map_tree(t) for t in trees if t["has_gps"]]
+    pending_gps_count = sum(1 for t in trees if not t["has_gps"])
+    map_zones = []
+    for zrow in raw_zones:
+        z = dict(zrow)
+        raw_zlat = z.get("latitude")
+        raw_zlng = z.get("longitude")
+        if raw_zlat is None or raw_zlng is None or str(raw_zlat) == "" or str(raw_zlng) == "":
+            continue
+        map_zones.append({
+            "id": z["id"],
+            "zone_name": z["zone_name"],
+            "latitude": safe_float(raw_zlat),
+            "longitude": safe_float(raw_zlng),
+            "micro_environment": z["micro_environment"],
+            "air_quality_context": z["air_quality_context"],
+            "origin_type": z["origin_type"],
+            "previous_tree_code": z.get("previous_tree_code") or "",
+            "selected_species": z.get("selected_species") or "",
+            "plantation_status": z.get("plantation_status") or "Proposed",
+            "recommended_species": z["recommended_species"],
+            "suitability_score": z.get("suitability_score"),
+            "priority": z["priority"],
+            "notes": z.get("notes") or "",
+            "planner_url": url_for("planner"),
+        })
+
+    return jsonify({
+        "count": len(map_trees),
+        "total_trees": len(trees),
+        "pending_gps_count": pending_gps_count,
+        "trees": map_trees,
+        "zones": map_zones,
+    })
+
+
 @app.route("/")
 def dashboard() -> str:
     with get_db() as conn:
@@ -2009,47 +2134,7 @@ def dashboard() -> str:
     species_options = sorted({t["common_name"].split("/")[0].strip() for t in trees if t.get("common_name")})
 
     pending_gps_count = sum(1 for t in trees if not t["has_gps"])
-    map_trees = [
-        {
-            "id": t["id"],
-            "tree_code": t["tree_code"],
-            "common_name": t["common_name"],
-            "short_name": t["common_name"].split("/")[0].strip(),
-            "scientific_name": t["scientific_name"],
-            "kannada_name": t["kannada_name"],
-            "family_name": t["family_name"],
-            "species_category": t["species_category"],
-            "health_status": t["health_status"],
-            "is_lost": t["is_lost"],
-            "is_dead": t["is_dead"],
-            "is_sample": t["is_sample"],
-            "record_source": t["record_source"],
-            "loss_reason": t["loss_reason"],
-            "loss_date": t["loss_date"],
-            "zone_name": t["zone_name"],
-            "micro_environment": t["micro_environment"],
-            "ecological_uses": t["ecological_uses"],
-            "medicinal_uses": t["medicinal_uses"],
-            "environmental_benefits": t["environmental_benefits"],
-            "girth_cm": t["girth_cm"],
-            "height_m": t["height_m"],
-            "co2_kg": t["metrics"]["co2_stored_kg"],
-            "annual_co2_kg": t["metrics"]["annual_co2_kg"],
-            "annual_o2_kg": t["metrics"]["annual_o2_kg"],
-            "latitude": t["latitude"],
-            "longitude": t["longitude"],
-            "gps_source": t["gps_source"],
-            "gps_accuracy_m": t["gps_accuracy_m"],
-            "created_at": t.get("created_at") or "",
-            "updated_at": t.get("updated_at") or "",
-            "photo_url": t["photo_url"],
-            "navigate_url": t["navigate_url"],
-            "osm_url": t["osm_url"],
-            "profile_url": url_for("tree_profile", tree_id=t["id"]),
-        }
-        for t in trees
-        if t["has_gps"]
-    ]
+    map_trees = [_serialize_map_tree(t) for t in trees if t["has_gps"]]
 
     map_zones = [
         {

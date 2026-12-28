@@ -2,6 +2,7 @@
 {% block title %}AI Tree Identification Agent — {{ APP_TITLE }}{% endblock %}
 
 {% block head_extra %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ai_studio.css') }}">
 {% endblock %}
 
@@ -191,18 +192,18 @@
 
     <div id="profileTabContent"></div>
 
-    <!-- Campus GPS & Field Measurements (Open by default — NEVER invented!) -->
+    <!-- Campus GPS & Field Measurements (GPS required for verified campus trees — NEVER fabricated!) -->
     <section style="margin-top:1.35rem;padding-top:1rem;border-top:1px solid rgba(52,211,153,0.22);">
-      <h3 style="margin:0 0 0.25rem;color:#ecfdf5;font-size:1.04rem;">3. Campus Location &amp; Missing Field Details</h3>
-      <p style="margin:0 0 0.7rem;color:#a7f3d0;font-size:0.82rem;">Capture real browser GPS or enter manually. Leave blank if unavailable — blank values stay honestly marked <strong>&ldquo;Pending Field Survey&rdquo;</strong>.</p>
+      <h3 style="margin:0 0 0.25rem;color:#ecfdf5;font-size:1.04rem;">3. Campus Location &amp; Field Survey Details</h3>
+      <p style="margin:0 0 0.7rem;color:#a7f3d0;font-size:0.82rem;">Click <strong>Capture GPS</strong> or click the exact tree spot on the map below to set real coordinates (required for verified campus trees). Drag the pin to fine-tune. Leave height/girth blank if unmeasured.</p>
       <div class="studio-kv-grid">
         <div>
-          <label class="studio-kv-label" for="optLat">Latitude (optional)</label>
-          <input type="number" step="0.000001" id="optLat" class="studio-input" placeholder="Leave blank = Pending">
+          <label class="studio-kv-label" for="optLat">Latitude *</label>
+          <input type="number" step="0.000001" id="optLat" class="studio-input" required placeholder="Capture GPS or click map">
         </div>
         <div>
-          <label class="studio-kv-label" for="optLng">Longitude (optional)</label>
-          <input type="number" step="0.000001" id="optLng" class="studio-input" placeholder="Leave blank = Pending">
+          <label class="studio-kv-label" for="optLng">Longitude *</label>
+          <input type="number" step="0.000001" id="optLng" class="studio-input" required placeholder="Capture GPS or click map">
         </div>
         <div style="display:flex;align-items:flex-end;gap:0.45rem;">
           <button type="button" class="btn-studio-ghost" id="optGpsBtn" style="flex:1;justify-content:center;">&#128205; Capture GPS</button>
@@ -236,7 +237,8 @@
           <input type="text" id="optRemarks" class="studio-input" placeholder="Any field observations, shade notes, or maintenance needs">
         </div>
       </div>
-      <div id="optGpsStatus" style="font-size:0.78rem;color:#a7f3d0;margin-top:0.45rem;">GPS source: Not captured yet (manual entry allowed if GPS permission is denied).</div>
+      <div id="optGpsStatus" style="font-size:0.78rem;color:#a7f3d0;margin-top:0.45rem;">GPS source: Not set yet — click Capture GPS or click the exact tree spot on the map below.</div>
+      <div id="agentPickerMap" class="leaflet-map-picker" style="height:300px;margin-top:0.7rem;border-radius:14px;overflow:hidden;border:1px solid rgba(52,211,153,0.32);" aria-label="Select or adjust tree GPS location on campus map"></div>
     </section>
 
     <!-- Explicit Species Confirmation Gate (prevents saving unconfirmed results as verified campus trees) -->
@@ -244,6 +246,7 @@
       <input type="checkbox" id="speciesConfirmedCheck" style="margin-top:0.2rem;transform:scale(1.15);">
       <span><strong>Confirm Species Identification:</strong> I have reviewed the identified species and botanical profile above and confirm saving it as a verified BMSIT&amp;M campus tree record in SQLite.</span>
     </label>
+    <div id="saveGateHint" style="font-size:0.78rem;color:#fde68a;margin-top:0.45rem;">To enable Save: set valid GPS coordinates (Capture GPS or click map) and tick Confirm Species Identification.</div>
 
     <!-- Primary Save & Post-Save Actions -->
     <div id="saveStatusBanner" class="studio-notice hidden" style="margin-top:1rem;"></div>
@@ -260,5 +263,6 @@
 {% endblock %}
 
 {% block scripts %}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="{{ url_for('static', filename='js/ai_agent.js') }}"></script>
 {% endblock %}
