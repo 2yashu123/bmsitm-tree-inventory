@@ -398,6 +398,20 @@
       }
       confNote.textContent = p.confidence_basis || "";
 
+      var instantBox = document.getElementById("instantUsesSummary");
+      if (instantBox) {
+        var med = (p.medicinal && p.medicinal.uses) ? p.medicinal.uses : "Information unavailable";
+        var partsUsed = (p.medicinal && p.medicinal.parts_used) ? p.medicinal.parts_used : "";
+        var eco = (p.ecological && p.ecological.environmental_benefits && p.ecological.environmental_benefits !== "Information unavailable")
+          ? p.ecological.environmental_benefits
+          : ((p.ecological && p.ecological.importance) ? p.ecological.importance : "Information unavailable");
+        instantBox.innerHTML =
+          kv("Identified Species", (b.common_name || b.scientific_name) + " (" + (b.scientific_name || "") + ")") +
+          kv("Confidence Level", (p.confidence_pct !== null && p.confidence_pct !== undefined) ? Number(p.confidence_pct).toFixed(1) + "% — " + (p.provider || "AI Model") : "Manual Lookup (No AI Score)") +
+          kv("Medicinal / Traditional Uses", med + (partsUsed && partsUsed !== "Information unavailable" ? " [Parts: " + partsUsed + "]" : "")) +
+          kv("Ecological & Environmental Uses", eco);
+      }
+
       renderTab(activeTab);
       profSection.classList.remove("hidden");
       profSection.scrollIntoView({ behavior: "smooth", block: "start" });

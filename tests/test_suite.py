@@ -48,10 +48,17 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         os.environ.pop("ADMIN_PASSWORD", None)
         os.environ["FORCE_HTTPS_COOKIES"] = "0"
 
-        # Reload app module cleanly pointed at the temp DATA_DIR.
+        import services.ai_agent as ai_agent_mod
+        self._orig_env_path = ai_agent_mod._ENV_FILE_PATH
+        ai_agent_mod._ENV_FILE_PATH = str(Path(self._tmp.name) / "nonexistent.env")
+
+        # Reload app module cleanly pointed at the temp DATA_DIR (isolated from real .env).
         if "app" in sys.modules:
             del sys.modules["app"]
         import app as app_module
+
+        for env_k in ("PLANTNET_API_KEY", "GEMINI_API_KEY", "HF_TOKEN", "HF_PLANT_MODEL"):
+            os.environ.pop(env_k, None)
 
         self.mod = app_module
         self.app = app_module.app
@@ -59,6 +66,8 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self) -> None:
+        import services.ai_agent as ai_agent_mod
+        ai_agent_mod._ENV_FILE_PATH = self._orig_env_path
         self._tmp.cleanup()
 
     def _setup_admin(self, username: str = "admin", password: str = "SecurePass123!") -> str:
@@ -503,21 +512,30 @@ class TestBMSITMTreeSystem(unittest.TestCase):
             return events
 
         # 1. Unconfigured SSE stream reports honest status + real image quality (no fake guess!)
-        r_stream = self.client.post(
-            "/api/ai-agent/identify-stream",
-            data={"photos": (io.BytesIO(_make_jpeg_bytes((35, 130, 50), size=(400, 300))), "leaf.jpg"), "organs": "leaf"},
-            headers={"X-CSRFToken": tok},
-            content_type="multipart/form-data",
-        )
+        with patch("services.ai_agent._ENV_FILE_PATH", str(Path(self._tmp.name) / "missing.env")):
+            r_stream = self.client.post(
+                "/api/ai-agent/identify-stream",
+                data={"photos": (io.BytesIO(_make_jpeg_bytes((35, 130, 50), size=(400, 300))), "leaf.jpg"), "organs": "leaf"},
+                headers={"X-CSRFToken": tok},
+                content_type="multipart/form-data",
+            )
+            unconf_bytes = r_stream.data
         self.assertEqual(r_stream.status_code, 200)
         self.assertIn("text/event-stream", r_stream.content_type)
-        evts = parse_sse(r_stream.data)
+        evts = parse_sse(unconf_bytes)
         self.assertTrue(len(evts) >= 4)
         final = evts[-1]["result"]
         self.assertEqual(final["status"], "unconfigured")
         self.assertEqual(final["candidates"], [])
         self.assertEqual(final["image_quality"]["width"], 400)
         self.assertEqual(final["image_quality"]["height"], 300)
+
+        # Verify Wikipedia Uses section retrieval works for non-KB species
+        from services.ai_agent import _parse_wiki_sections, _pick_wiki_section
+        sample_wiki = "== Description ==\nSmall shrub tree.\n\n== Uses ==\nGrown as ornamental shade and nectar source.\n\n== Traditional medicine ==\nBark referenced in traditional texts.\n"
+        secs = _parse_wiki_sections(sample_wiki)
+        self.assertIn("ornamental shade", _pick_wiki_section(secs, ("uses",)))
+        self.assertIn("traditional texts", _pick_wiki_section(secs, ("traditional medicine",)))
 
         # 2. Mocked live Pl@ntNet + GBIF + Wikipedia full 6-stage SSE pipeline
         mock_plantnet_resp = MagicMock()
@@ -581,7 +599,8 @@ class TestBMSITMTreeSystem(unittest.TestCase):
 
         os.environ["PLANTNET_API_KEY"] = "test-dummy-key-never-logged"
         try:
-            with patch("services.ai_agent.requests.post", return_value=mock_plantnet_resp), \
+            with patch("services.ai_agent._ENV_FILE_PATH", str(Path(self._tmp.name) / "missing.env")), \
+                 patch("services.ai_agent.requests.post", return_value=mock_plantnet_resp), \
                  patch("services.ai_agent.requests.get", side_effect=fake_get):
                 r_live = self.client.post(
                     "/api/ai-agent/identify-stream",

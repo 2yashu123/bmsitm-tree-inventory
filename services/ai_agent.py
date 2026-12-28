@@ -21,6 +21,7 @@ import base64
 import io
 import json
 import os
+import re
 import urllib.parse
 from datetime import date
 from typing import Any, Iterator
@@ -38,6 +39,29 @@ from services.botanical_ai import (
 UNAVAILABLE = "Information unavailable"
 LOW_CONFIDENCE_THRESHOLD = 60.0
 REQUEST_TIMEOUT = 25
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ENV_FILE_PATH = os.path.join(_PROJECT_ROOT, ".env")
+
+
+def refresh_env_from_dotenv(env_path: str | None = None) -> None:
+    """Hot-reload API key updates from .env (supports UTF-8 BOM without server restart)."""
+    target = env_path or _ENV_FILE_PATH
+    if not os.path.isfile(target):
+        return
+    try:
+        with open(target, "r", encoding="utf-8-sig") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                key = k.strip()
+                val = v.strip().strip('"').strip("'")
+                if key in {"PLANTNET_API_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "HF_TOKEN", "HF_PLANT_MODEL"}:
+                    if val:
+                        os.environ[key] = val
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +70,7 @@ REQUEST_TIMEOUT = 25
 
 
 def get_agent_provider_status() -> dict[str, Any]:
+    refresh_env_from_dotenv()
     has_plantnet = bool((os.environ.get("PLANTNET_API_KEY") or "").strip())
     has_gemini = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
     hf_token = (os.environ.get("HF_TOKEN") or "").strip()
@@ -139,6 +164,13 @@ def _call_plantnet(images: list[tuple[bytes, str, str, str]], api_key: str) -> t
         organs_payload.append(("organs", clean_organ))
 
     resp = requests.post(url, files=files_payload, data=organs_payload, timeout=REQUEST_TIMEOUT)
+    if resp.status_code == 401:
+        raise RuntimeError(
+            "Pl@ntNet API returned HTTP 401 (Bad token / Unauthorized). "
+            "Your PLANTNET_API_KEY appears invalid, truncated, or revoked — please generate a fresh active key at https://my.plantnet.org/, update .env (and Render Environment Variables), and retry."
+        )
+    if resp.status_code == 429:
+        raise RuntimeError("Pl@ntNet daily free quota (500/day) reached. Try again tomorrow or add GEMINI_API_KEY.")
     if resp.status_code != 200:
         raise RuntimeError(f"Pl@ntNet API HTTP {resp.status_code}: {resp.text[:220]}")
 
@@ -357,29 +389,102 @@ def _fetch_gbif_verification(scientific_name: str, known_key: str = "") -> dict[
         return None
 
 
+def _parse_wiki_sections(full_text: str) -> dict[str, str]:
+    """Extract clean plain-text sections (Description, Uses, Medicinal, Ecology, Distribution) from Wikipedia."""
+    sections: dict[str, str] = {"intro": ""}
+    current = "intro"
+    buf: list[str] = []
+    for line in (full_text or "").splitlines():
+        m = re.match(r"^={2,4}\s*([^=]+?)\s*={2,4}$", line.strip())
+        if m:
+            sections[current] = " ".join(p.strip() for p in buf if p.strip())
+            current = m.group(1).strip().lower()
+            buf = []
+        else:
+            if line.strip():
+                buf.append(line.strip())
+    sections[current] = " ".join(p.strip() for p in buf if p.strip())
+    return sections
+
+
+def _pick_wiki_section(sections: dict[str, str], keywords: tuple[str, ...], max_chars: int = 580) -> str:
+    hits = []
+    for sec_name, body in sections.items():
+        if not body or sec_name in ("see also", "references", "external links", "further reading", "gallery"):
+            continue
+        if any(kw in sec_name for kw in keywords):
+            hits.append(body)
+    if not hits:
+        return ""
+    combined = " ".join(hits)
+    combined = re.sub(r"\s+", " ", combined).strip()
+    if len(combined) > max_chars:
+        cut = combined[:max_chars].rsplit(".", 1)[0]
+        combined = (cut + ".") if len(cut) > 120 else (combined[:max_chars].rstrip() + "...")
+    return combined
+
+
 def _fetch_wikipedia_summary(scientific_name: str) -> dict[str, Any] | None:
-    """Retrieve factual species overview from Wikipedia REST API (no key required)."""
+    """Retrieve factual species overview plus Uses/Ecology/Description sections from Wikipedia (no key required)."""
     title = scientific_name.strip().replace(" ", "_")
     if not title:
         return None
+    headers = {"User-Agent": "BMSITMTreeInventory/3.0 (educational campus project)"}
+    summary_data: dict[str, Any] | None = None
     try:
         resp = requests.get(
             f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}",
-            headers={"User-Agent": "BMSITMTreeInventory/3.0 (educational campus project)"},
+            headers=headers,
             timeout=6,
         )
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        if data.get("type") != "standard":
-            return None
-        extract = (data.get("extract") or "").strip()
-        page_url = ((data.get("content_urls") or {}).get("desktop") or {}).get("page") or ""
-        if not extract:
-            return None
-        return {"title": data.get("title") or scientific_name, "extract": extract, "url": page_url}
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("type") == "standard" and (data.get("extract") or "").strip():
+                summary_data = {
+                    "title": data.get("title") or scientific_name,
+                    "extract": (data.get("extract") or "").strip(),
+                    "url": ((data.get("content_urls") or {}).get("desktop") or {}).get("page") or "",
+                    "description_section": "",
+                    "uses_section": "",
+                    "medicinal_section": "",
+                    "ecology_section": "",
+                    "distribution_section": "",
+                }
     except Exception:
-        return None
+        pass
+
+    # Pull detailed plain-text sections via MediaWiki Action API for real Uses/Ecology/Description.
+    if summary_data:
+        try:
+            mw = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "prop": "extracts",
+                    "explaintext": "1",
+                    "redirects": "1",
+                    "titles": summary_data["title"],
+                    "format": "json",
+                },
+                headers=headers,
+                timeout=7,
+            )
+            if mw.status_code == 200:
+                pages = (mw.json().get("query") or {}).get("pages") or {}
+                for page in pages.values():
+                    full_txt = page.get("extract") or ""
+                    if full_txt:
+                        secs = _parse_wiki_sections(full_txt)
+                        summary_data["description_section"] = _pick_wiki_section(secs, ("description", "morphology", "characteristics", "appearance"))
+                        summary_data["medicinal_section"] = _pick_wiki_section(secs, ("medicinal", "traditional medicine", "ethnobotany", "herbal", "pharmacology", "ayurved"))
+                        summary_data["uses_section"] = _pick_wiki_section(secs, ("uses", "economic", "cultivation", "culinary", "toxicity"))
+                        summary_data["ecology_section"] = _pick_wiki_section(secs, ("ecology", "habitat", "pollination", "wildlife"))
+                        summary_data["distribution_section"] = _pick_wiki_section(secs, ("distribution", "range", "origin", "taxonomy"))
+                    break
+        except Exception:
+            pass
+
+    return summary_data
 
 
 def _extract_parts_used(medicinal_tags: list[str]) -> str:
@@ -458,8 +563,14 @@ def retrieve_complete_botanical_profile(
     if local:
         references.append({"name": "Curated Local Botanical KB (BMSIT&M Bengaluru)", "url": "", "verified": True, "note": "Offline-verified urban forestry & traditional reference summary"})
 
-    # Strict field population — UNAVAILABLE whenever unsupported!
-    tree_desc = (local["characteristics"] if local else (wiki["extract"] if wiki else UNAVAILABLE))
+    # Strict field population — combine curated local KB + real retrieved Wikipedia sections, else UNAVAILABLE.
+    wiki_desc = (wiki.get("description_section") or wiki.get("extract") or "") if wiki else ""
+    wiki_med = (wiki.get("medicinal_section") or "") if wiki else ""
+    wiki_uses = (wiki.get("uses_section") or "") if wiki else ""
+    wiki_eco = (wiki.get("ecology_section") or "") if wiki else ""
+    wiki_dist = (wiki.get("distribution_section") or "") if wiki else ""
+
+    tree_desc = (local["characteristics"] if local else (wiki_desc or UNAVAILABLE))
     canopy_size = local.get("canopy_size", "") if local else ""
     avg_height_map = {"Large": "Typically 12–25+ m at maturity (measure actual tree on site)", "Medium": "Typically 7–15 m at maturity (measure actual tree on site)", "Small": "Typically 4–10 m at maturity (measure actual tree on site)"}
     avg_height_info = avg_height_map.get(canopy_size, UNAVAILABLE) if local else UNAVAILABLE
@@ -469,8 +580,31 @@ def retrieve_complete_botanical_profile(
         else UNAVAILABLE
     )
     med_tags = local.get("medicinal_tags", []) if local else []
-    medicinal_uses = local["medicinal_uses"] if local and local.get("medicinal_uses") else UNAVAILABLE
+    if local and local.get("medicinal_uses"):
+        medicinal_uses = local["medicinal_uses"]
+    elif wiki_med:
+        medicinal_uses = f"{wiki_med} (Source: Wikipedia — traditional/educational reference only, NOT medical advice.)"
+    elif wiki_uses:
+        medicinal_uses = f"Documented uses: {wiki_uses} (Source: Wikipedia — not medical advice.)"
+    else:
+        medicinal_uses = UNAVAILABLE
     parts_used = _extract_parts_used(med_tags) if local else UNAVAILABLE
+
+    eco_importance = (
+        local["ecological_importance"]
+        if local
+        else (f"{wiki_eco} (Source: Wikipedia)" if wiki_eco else UNAVAILABLE)
+    )
+    env_benefits = (
+        local["environmental_benefits"]
+        if local
+        else (f"Uses & cultivation context: {wiki_uses} (Source: Wikipedia)" if wiki_uses else UNAVAILABLE)
+    )
+    geo_dist = (
+        local["geographical_distribution"]
+        if local
+        else (f"{wiki_dist} (Source: Wikipedia)" if wiki_dist else UNAVAILABLE)
+    )
 
     soil_conservation = (
         "Fibrous/buttressed root systems stabilize soil and reduce erosion."
@@ -480,7 +614,7 @@ def retrieve_complete_botanical_profile(
     pollinator_note = (
         "Documented nectar/pollen source attracting bees, butterflies, beetles, or urban birds."
         if local and "pollinators" in local.get("benefit_tags", [])
-        else (local["ecological_importance"] if local else UNAVAILABLE)
+        else (local["ecological_importance"] if local else (wiki_eco or UNAVAILABLE))
     )
     shade_note = (
         f"{local['canopy_size']} canopy providing urban heat attenuation and pedestrian shade."
@@ -530,21 +664,21 @@ def retrieve_complete_botanical_profile(
             "disclaimer": "Traditional/ethnobotanical reference ONLY — NOT medical advice. Consult qualified healthcare professionals.",
         },
         "ecological": {
-            "importance": local["ecological_importance"] if local else UNAVAILABLE,
+            "importance": eco_importance,
             "shade_benefits": shade_note,
             "pollinator_support": pollinator_note,
             "soil_conservation": soil_conservation,
-            "environmental_benefits": local["environmental_benefits"] if local else UNAVAILABLE,
+            "environmental_benefits": env_benefits,
         },
         "growing": {
-            "conditions": local["growing_conditions"] if local else UNAVAILABLE,
+            "conditions": local["growing_conditions"] if local else (wiki_uses or UNAVAILABLE),
             "suitable_soil": ", ".join(local["soil_types"]) if local else UNAVAILABLE,
             "water_requirements": local["water_need"] if local else UNAVAILABLE,
             "sunlight_requirements": ", ".join(local["sunlight"]) if local else UNAVAILABLE,
             "temperature_suitability": f"{local['temp_range_c'][0]}–{local['temp_range_c'][1]}°C" if local else UNAVAILABLE,
             "rainfall_requirements": f"{local['rainfall_range_mm'][0]}–{local['rainfall_range_mm'][1]} mm/yr" if local else UNAVAILABLE,
             "climate_suitability": climate_suitability,
-            "geographical_distribution": local["geographical_distribution"] if local else UNAVAILABLE,
+            "geographical_distribution": geo_dist,
         },
         "wood_density": local.get("wood_density") if local else None,
         "references": references,
@@ -577,7 +711,8 @@ def run_identification_agent_stream(
         yield evt({"done": True, "pct": 100, "result": {"status": "error", "message": f"Image inspection failed: {exc}"}})
         return
 
-    # Step 3: Live AI identification
+    # Step 3: Live AI identification (hot-reload .env so newly saved keys work instantly!)
+    refresh_env_from_dotenv()
     yield evt({"stage": 3, "label": "Identifying plant species...", "pct": 48})
     plantnet_key = (os.environ.get("PLANTNET_API_KEY") or "").strip()
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
