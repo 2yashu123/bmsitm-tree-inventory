@@ -513,6 +513,8 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertIn("ai_agent.js", html_ai)
         self.assertIn("scannerStage", html_ai)
         self.assertIn("AI Tree Identification", html_ai)
+        self.assertNotIn("Optional Manual Verification Correction", html_ai)
+        self.assertNotIn("corrCommon", html_ai)
         tok = _extract_csrf(html_ai)
 
         # Parse helper for SSE text/event-stream responses
@@ -674,6 +676,8 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertIn("confirm", r_unconf.get_json()["error"].lower())
 
         # 5b. Authenticated confirmed save with NO GPS / NO height / NO girth marks 'Pending Field Survey'
+        #     and saves additional uploaded photographs into tree_photos.
+        extra_photo = _make_jpeg_bytes((110, 82, 55), size=(300, 220))
         r_save = self.client.post(
             "/api/ai-agent/save",
             data={
@@ -681,6 +685,8 @@ class TestBMSITMTreeSystem(unittest.TestCase):
                 "profile_json": json.dumps(prof),
                 "photo": (io.BytesIO(raw_photo), "auto_neem.jpg"),
                 "photo_type": "leaf",
+                "additional_photos": (io.BytesIO(extra_photo), "auto_neem_bark.jpg"),
+                "additional_photo_types": "bark",
             },
             headers={"X-CSRFToken": tok},
             content_type="multipart/form-data",
@@ -690,6 +696,12 @@ class TestBMSITMTreeSystem(unittest.TestCase):
         self.assertTrue(saved["ok"])
         self.assertEqual(saved["tree_code"], "BMS-T001")
         self.assertEqual(saved["field_data_status"], "Pending Field Survey")
+        with self.mod.get_db() as conn:
+            ph_types = [
+                r["photo_type"]
+                for r in conn.execute("SELECT photo_type FROM tree_photos WHERE tree_id = ? ORDER BY id ASC", (saved["tree_id"],)).fetchall()
+            ]
+            self.assertEqual(ph_types, ["leaf", "bark"])
 
         # Confirm NO fake marker plotted on campus map & pending inspection counter visible
         dash_html = self.client.get("/").get_data(as_text=True)

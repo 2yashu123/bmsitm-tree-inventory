@@ -1635,18 +1635,18 @@ def api_ai_agent_save() -> Response:
         s = str(val or "").strip()
         return "" if s.lower() == "information unavailable" else s
 
-    common_name = _clean(request.form.get("override_common_name")) or _clean(basic.get("common_name"))
-    scientific_name = _clean(request.form.get("override_scientific_name")) or _clean(basic.get("scientific_name"))
+    common_name = _clean(basic.get("common_name"))
+    scientific_name = _clean(basic.get("scientific_name"))
     if not scientific_name:
         return jsonify({"error": "Scientific name is required to save a record."}), 400
     if not common_name:
         common_name = scientific_name
 
-    kannada_name = _clean(request.form.get("override_kannada_name")) or _clean(basic.get("kannada_name"))
+    kannada_name = _clean(basic.get("kannada_name"))
     family_name = _clean(basic.get("family_name"))
     genus = _clean(basic.get("genus"))
     species_epithet = _clean(basic.get("species_epithet"))
-    species_category = normalize_category(_clean(request.form.get("override_category")) or _clean(basic.get("species_category")) or "Native")
+    species_category = normalize_category(_clean(basic.get("species_category")) or "Native")
 
     # Optional field survey measurements — NEVER invent values when absent!
     lat_raw = (request.form.get("latitude") or "").strip()
@@ -1774,6 +1774,20 @@ def api_ai_agent_save() -> Response:
                     uploaded_by=user["username"],
                     inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
                 )
+            extra_files = request.files.getlist("additional_photos")
+            extra_types = request.form.getlist("additional_photo_types")
+            for idx, extra_fs in enumerate(extra_files[:4]):
+                if not extra_fs or not extra_fs.filename:
+                    continue
+                extra_path = save_original_photo(extra_fs, UPLOAD_FOLDER, tree_code=tree_code)
+                extra_type = (extra_types[idx] if idx < len(extra_types) else "full_tree").strip()
+                if extra_path:
+                    _record_tree_photo(
+                        conn, tree_id, extra_path, photo_type=extra_type,
+                        caption=f"Additional AI-identification photo ({today_str})",
+                        uploaded_by=user["username"],
+                        inspection_id=int(cur_insp.lastrowid) if cur_insp.lastrowid else None,
+                    )
             if has_gps:
                 _record_gps_location(
                     conn, tree_id, latitude, longitude, zone_name or "Pending Zone",

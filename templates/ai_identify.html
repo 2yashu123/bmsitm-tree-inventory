@@ -239,17 +239,6 @@
       <div id="optGpsStatus" style="font-size:0.78rem;color:#a7f3d0;margin-top:0.45rem;">GPS source: Not captured yet (manual entry allowed if GPS permission is denied).</div>
     </section>
 
-    <!-- Optional Manual Verification Correction (Strictly Optional) -->
-    <details class="studio-details" style="margin-top:0.85rem;">
-      <summary>Optional Manual Verification Correction (only if you need to correct an AI field)</summary>
-      <div class="studio-kv-grid" style="margin-top:0.75rem;">
-        <div><label class="studio-kv-label" for="corrCommon">Override Common Name</label><input type="text" id="corrCommon" class="studio-input" placeholder="Leave blank to keep AI result"></div>
-        <div><label class="studio-kv-label" for="corrSci">Override Scientific Name</label><input type="text" id="corrSci" class="studio-input" placeholder="Leave blank to keep AI result"></div>
-        <div><label class="studio-kv-label" for="corrKn">Override Kannada Name</label><input type="text" id="corrKn" class="studio-input" placeholder="Leave blank to keep retrieved value"></div>
-        <div><label class="studio-kv-label" for="corrCat">Override Category</label><select id="corrCat" class="studio-input"><option value="">Keep retrieved</option><option value="Native">Native</option><option value="Exotic">Exotic</option></select></div>
-      </div>
-    </details>
-
     <!-- Explicit Species Confirmation Gate (prevents saving unconfirmed results as verified campus trees) -->
     <label style="display:flex;align-items:flex-start;gap:0.65rem;margin-top:1.15rem;padding:0.75rem 0.9rem;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(52,211,153,0.38);cursor:pointer;color:#ecfdf5;font-size:0.88rem;">
       <input type="checkbox" id="speciesConfirmedCheck" style="margin-top:0.2rem;transform:scale(1.15);">

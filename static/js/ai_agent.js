@@ -661,6 +661,10 @@
         if (stagedPhotos.length) {
           fd.append("photo", stagedPhotos[0].file);
           fd.append("photo_type", stagedPhotos[0].organ === "auto" ? "full_tree" : stagedPhotos[0].organ);
+          stagedPhotos.slice(1).forEach(function (extra) {
+            fd.append("additional_photos", extra.file);
+            fd.append("additional_photo_types", extra.organ === "auto" ? "full_tree" : extra.organ);
+          });
         }
         fd.append("latitude", (optLatEl.value || "").trim());
         fd.append("longitude", (optLngEl.value || "").trim());
@@ -672,10 +676,6 @@
         fd.append("girth_cm", (document.getElementById("optGirth").value || "").trim());
         fd.append("health_status", (document.getElementById("optHealth").value || "Healthy").trim());
         fd.append("remarks", (document.getElementById("optRemarks").value || "").trim());
-        fd.append("override_common_name", (document.getElementById("corrCommon").value || "").trim());
-        fd.append("override_scientific_name", (document.getElementById("corrSci").value || "").trim());
-        fd.append("override_kannada_name", (document.getElementById("corrKn").value || "").trim());
-        fd.append("override_category", (document.getElementById("corrCat").value || "").trim());
 
         fetch("/api/ai-agent/save", {
           method: "POST",
