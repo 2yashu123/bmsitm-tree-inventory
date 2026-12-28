@@ -80,7 +80,7 @@
   <div class="card-header" style="padding:1rem 1.25rem;margin-bottom:0;border-bottom:1px solid var(--border);">
     <div>
       <h2 class="card-title">Interactive Campus &amp; Urban GIS Map</h2>
-      <p class="card-subtitle">Click any marker to inspect its original photo, ecological metrics, and launch turn-by-turn navigation.</p>
+      <p class="card-subtitle">Click any marker to inspect its original photo, complete details, and navigate directly. Search works by Tree Name or Tree ID only.</p>
     </div>
     <div class="flex-wrap">
       <span class="badge badge-forest" id="mapMatchCount">{{ summary.total_records }} trees &bull; {{ summary.pending_replanting_zones }} zones</span>
@@ -142,8 +142,8 @@
     </div>
 
     <div class="filter-field grow">
-      <label for="filterSearch">Search ID / Species / Family</label>
-      <input type="search" id="filterSearch" class="form-control" placeholder="TREE-001, Peepal, Moraceae...">
+      <label for="filterSearch">Search by Tree Name or Tree ID</label>
+      <input type="search" id="filterSearch" class="form-control" placeholder="e.g., Peepal, Neem, Ficus religiosa, or TREE-001">
     </div>
   </div>
 

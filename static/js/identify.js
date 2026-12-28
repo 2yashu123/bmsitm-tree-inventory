@@ -27,6 +27,67 @@
 
     var selectedFile = null;
 
+    // IndexedDB helper so a photo captured on /identify stays attached when moving to /add
+    function openPhotoStore(cb) {
+      if (typeof indexedDB === "undefined") return cb(null);
+      try {
+        var req = indexedDB.open("ecocanopy_staged_media", 1);
+        req.onupgradeneeded = function (ev) {
+          var db = ev.target.result;
+          if (!db.objectStoreNames.contains("photos")) db.createObjectStore("photos");
+        };
+        req.onsuccess = function (ev) { cb(ev.target.result); };
+        req.onerror = function () { cb(null); };
+      } catch (_err) {
+        cb(null);
+      }
+    }
+
+    function stagePhotoForAddForm(file) {
+      if (!file) return Promise.resolve();
+      return new Promise(function (resolve) {
+        openPhotoStore(function (db) {
+          if (!db) return resolve();
+          try {
+            var tx = db.transaction("photos", "readwrite");
+            tx.objectStore("photos").put({ file: file, name: file.name, type: file.type }, "latest");
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { resolve(); };
+          } catch (_err) {
+            resolve();
+          }
+        });
+      });
+    }
+
+    function restoreStagedPhotoOnAddForm() {
+      if (!formPhotoInput) return;
+      openPhotoStore(function (db) {
+        if (!db) return;
+        try {
+          var tx = db.transaction("photos", "readwrite");
+          var store = tx.objectStore("photos");
+          var getReq = store.get("latest");
+          getReq.onsuccess = function () {
+            var rec = getReq.result;
+            if (!rec || !rec.file) return;
+            store.delete("latest");
+            selectedFile = rec.file;
+            if (fileNameLabel) fileNameLabel.textContent = rec.name + " (attached from AI Identify)";
+            if (previewWrap && previewImg) {
+              var reader = new FileReader();
+              reader.onload = function (ev) {
+                previewImg.src = ev.target.result;
+                previewWrap.classList.remove("hidden");
+              };
+              reader.readAsDataURL(rec.file);
+            }
+            syncFileToMainForm(rec.file);
+          };
+        } catch (_err) {}
+      });
+    }
+
     function syncFileToMainForm(file) {
       if (!file || !formPhotoInput || typeof DataTransfer === "undefined") return;
       try {
@@ -84,11 +145,13 @@
       // Only fill botanical identity fields — NEVER auto-fill girth, height, health, GPS or zone!
       var commonInput = document.getElementById("common_name");
       if (!commonInput) {
-        // Standalone /identify page: redirect to /add with species prefill via sessionStorage
+        // Standalone /identify page: stage species + original captured photo, then redirect to /add
         try {
           sessionStorage.setItem("ecocanopy_prefill", JSON.stringify({ match: match, isLiveAi: isLiveAi }));
         } catch (_err) {}
-        window.location.href = "/add";
+        stagePhotoForAddForm(selectedFile).then(function () {
+          window.location.href = "/add";
+        });
         return;
       }
 
@@ -127,8 +190,9 @@
       commonInput.scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
-    // Check if redirected from /identify with prefill data
+    // Check if redirected from /identify with prefill data + staged original photo
     if (document.getElementById("common_name")) {
+      restoreStagedPhotoOnAddForm();
       try {
         var saved = sessionStorage.getItem("ecocanopy_prefill");
         if (saved) {
@@ -205,8 +269,8 @@
         fillBtn.type = "button";
         fillBtn.className = "btn btn-emerald btn-sm";
         fillBtn.textContent = document.getElementById("common_name")
-          ? "Use This Match → Auto-Fill Form"
-          : "Register This Tree → Pre-Fill Add Form";
+          ? "Use Complete Details → Auto-Fill Form"
+          : "Add This Tree (Carry Photo & Details) →";
         fillBtn.addEventListener("click", function () {
           autoFillAddForm(m, isLiveAi);
         });

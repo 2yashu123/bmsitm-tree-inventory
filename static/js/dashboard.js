@@ -50,9 +50,9 @@
         if (zoneVal !== "All" && t.zone_name !== zoneVal) return false;
         if (srcVal !== "All" && t.record_source !== srcVal) return false;
         if (q) {
+          // Search strictly by Tree Name (common, scientific, Kannada) and Tree ID only.
           var hay = [
             t.tree_code, t.common_name, t.scientific_name, t.kannada_name,
-            t.family_name, t.zone_name, t.micro_environment,
           ].join(" ").toLowerCase();
           if (hay.indexOf(q) === -1) return false;
         }
@@ -167,8 +167,9 @@
             if (catVal !== "All" && statusVal === "All") return;
             if (zoneVal !== "All" && z.zone_name !== zoneVal) return;
             if (q) {
-              var zHay = [z.zone_name, z.origin_type, z.previous_tree_code, z.micro_environment, z.recommended_species].join(" ").toLowerCase();
-              if (zHay.indexOf(q) === -1) return;
+              // When searching by Tree Name or Tree ID, only match replanting zones tied to that previous Tree ID.
+              var prevId = String(z.previous_tree_code || "").toLowerCase();
+              if (!prevId || prevId.indexOf(q) === -1) return;
             }
             var zm = L.marker([z.latitude, z.longitude], { icon: window.ECOCANOPY.makeZoneIcon() });
             zm.bindPopup(

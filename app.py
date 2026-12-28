@@ -2008,9 +2008,9 @@ def _query_filtered_trees(
         if source and source != "All" and t["record_source"] != source:
             continue
         if q:
+            # Search strictly by Tree Name (common, scientific, Kannada) and Tree ID only.
             hay = " ".join([
                 t["tree_code"], t["common_name"], t["scientific_name"], t["kannada_name"],
-                t["family_name"], t["zone_name"], t["micro_environment"],
             ]).lower()
             if q not in hay:
                 continue
