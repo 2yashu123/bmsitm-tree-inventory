@@ -26,7 +26,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: "gemini-2.5-flash"
+        value: "gemini-flash-lite-latest"
       - key: HF_TOKEN
         sync: false
       - key: HF_PLANT_MODEL

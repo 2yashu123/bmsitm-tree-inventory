@@ -76,7 +76,7 @@ def get_agent_provider_status() -> dict[str, Any]:
     hf_token = (os.environ.get("HF_TOKEN") or "").strip()
     hf_model = (os.environ.get("HF_PLANT_MODEL") or "").strip()
     has_hf = bool(hf_token and hf_model)
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
 
     if has_plantnet:
         active = "Pl@ntNet Identify API v2"
@@ -211,8 +211,12 @@ def _call_plantnet(images: list[tuple[bytes, str, str, str]], api_key: str) -> t
 
 
 def _call_gemini_vision(images: list[tuple[bytes, str, str, str]], api_key: str) -> tuple[list[dict[str, Any]], str, str, dict[str, Any]]:
-    model = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
+    configured_model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    model_candidates = [configured_model]
+    for fb in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"):
+        if fb not in model_candidates:
+            model_candidates.append(fb)
+
     parts: list[dict[str, Any]] = [
         {
             "text": (
@@ -235,9 +239,26 @@ def _call_gemini_vision(images: list[tuple[bytes, str, str, str]], api_key: str)
         "contents": [{"parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
     }
-    resp = requests.post(url, json=body, timeout=REQUEST_TIMEOUT)
-    if resp.status_code != 200:
-        raise RuntimeError(f"Gemini Vision API HTTP {resp.status_code}: {resp.text[:220]}")
+
+    resp = None
+    model = configured_model
+    last_err = ""
+    for cand_model in model_candidates:
+        model = cand_model
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent?key={urllib.parse.quote(api_key)}"
+        try:
+            resp = requests.post(url, json=body, timeout=REQUEST_TIMEOUT)
+        except Exception as exc:
+            last_err = str(exc)
+            resp = None
+            continue
+        if resp.status_code == 200:
+            break
+        last_err = f"HTTP {resp.status_code}: {resp.text[:220]}"
+        if resp.status_code not in (404, 429, 503):
+            break
+    if resp is None or resp.status_code != 200:
+        raise RuntimeError(f"Gemini Vision API ({model}) {last_err}")
 
     payload = resp.json()
     text = (
