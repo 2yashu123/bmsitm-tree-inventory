@@ -125,7 +125,11 @@
 
     if (cameraInput) {
       cameraInput.addEventListener("change", function () {
-        if (cameraInput.files && cameraInput.files[0]) handlePickedFile(cameraInput.files[0]);
+        if (cameraInput.files && cameraInput.files[0]) {
+          handlePickedFile(cameraInput.files[0]);
+          // Auto-trigger AI analysis right after capturing a leaf photo on mobile!
+          if (analyzeBtn) analyzeBtn.click();
+        }
       });
     }
     if (uploadInput) {
@@ -177,17 +181,41 @@
       if (srcUrl) srcUrl.value = (match.links && match.links.gbif) ? match.links.gbif : "";
       if (gbifKey) gbifKey.value = match.gbif_usage_key || "";
 
+      // Populate sleek read-only summary card on streamlined 3-step /add page
+      var summaryBox = document.getElementById("aiFilledSummary");
+      if (summaryBox) {
+        var confText = (isLiveAi && match.confidence_pct !== null && match.confidence_pct !== undefined)
+          ? ' <span class="badge badge-ai">' + Number(match.confidence_pct).toFixed(1) + '% AI Confidence</span>'
+          : ' <span class="badge badge-forest">' + esc(match.source_label || "Reference Selection") + '</span>';
+        summaryBox.innerHTML =
+          '<div class="ai-match-header">' +
+          '<div><strong style="font-size:1.05rem;color:var(--emerald-900);">' + esc(match.common_name) + '</strong> &bull; <em>' + esc(match.scientific_name) + '</em>' +
+          (match.kannada_name ? ' &bull; ' + esc(match.kannada_name) : '') + '</div>' + confText +
+          '</div>' +
+          '<div class="text-small text-muted mt-1"><strong>Family:</strong> ' + esc(match.family_name || "—") + ' &bull; <strong>Category:</strong> ' + esc(match.species_category || "—") + '</div>' +
+          '<div class="text-small mt-1"><strong>Characteristics:</strong> ' + esc(match.characteristics || "—") + '</div>' +
+          '<div class="text-small mt-1"><strong>Ecological:</strong> ' + esc(match.ecological_importance || "—") + '</div>' +
+          '<div class="text-small mt-1"><strong>Medicinal:</strong> ' + esc(match.medicinal_uses || "Not documented in local reference.") + '</div>' +
+          '<div class="text-small mt-1"><strong>Environmental:</strong> ' + esc(match.environmental_benefits || "—") + '</div>' +
+          renderLinksHtml(match.links);
+        summaryBox.classList.remove("hidden");
+      }
+
+      var step2 = document.getElementById("step2Measurements");
+      if (step2) {
+        step2.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        commonInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+
       if (statusBox) {
         statusBox.className = "alert alert-success mt-2";
         statusBox.innerHTML =
-          "<span><strong>Auto-filled:</strong> " +
-          esc(match.common_name) +
-          " (<em>" +
-          esc(match.scientific_name) +
-          "</em>). Please review/edit any field and manually measure <strong>Girth, Height, Health Status, Zone &amp; GPS</strong> below.</span>";
+          "<span><strong>Complete details filled!</strong> " +
+          esc(match.common_name) + " (<em>" + esc(match.scientific_name) +
+          "</em>) is ready. Now just enter <strong>Height &amp; Girth</strong> and tap <strong>Grant &amp; Capture Location</strong> below.</span>";
         statusBox.classList.remove("hidden");
       }
-      commonInput.scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
     // Check if redirected from /identify with prefill data + staged original photo
@@ -294,6 +322,8 @@
 
         var fd = new FormData();
         fd.append("photo", selectedFile);
+        var organSel = document.getElementById("aiOrganSelect");
+        fd.append("organ", organSel ? organSel.value : "leaf");
 
         fetch("/api/identify-tree", {
           method: "POST",
@@ -369,6 +399,27 @@
         if (ev.key === "Enter") {
           ev.preventDefault();
           runGbifSearch();
+        }
+      });
+    }
+
+    // Gentle submit guard on streamlined /add form if Step 1 hasn't filled species yet
+    var mainAddForm = document.querySelector('form[action="/add"]');
+    if (mainAddForm) {
+      mainAddForm.addEventListener("submit", function (ev) {
+        var cName = document.getElementById("common_name");
+        var sName = document.getElementById("scientific_name");
+        if ((cName && !cName.value.trim()) || (sName && !sName.value.trim())) {
+          ev.preventDefault();
+          var panel = document.querySelector(".ai-panel");
+          if (statusBox) {
+            statusBox.className = "alert alert-warning mt-2";
+            statusBox.textContent = "Please complete Step 1 first: capture/upload a leaf photo to identify the tree (or pick it from GBIF search).";
+            statusBox.classList.remove("hidden");
+          }
+          var pWrap = document.getElementById("aiPreviewWrap");
+          if (pWrap) pWrap.classList.remove("hidden");
+          if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
         }
       });
     }

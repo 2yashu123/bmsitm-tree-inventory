@@ -498,13 +498,17 @@ def enrich_candidate_dict(
     }
 
 
-def _identify_with_plantnet(image_bytes: bytes, filename: str, api_key: str) -> dict[str, Any]:
-    """Call Pl@ntNet Identify API (free tier: 500 req/day)."""
+ALLOWED_ORGANS = {"auto", "leaf", "flower", "fruit", "bark"}
+
+
+def _identify_with_plantnet(image_bytes: bytes, filename: str, api_key: str, organ: str = "leaf") -> dict[str, Any]:
+    """Call Pl@ntNet Identify API (free tier: 500 req/day) with leaf/organ support."""
+    clean_organ = organ.strip().lower() if organ and organ.strip().lower() in ALLOWED_ORGANS else "auto"
     url = f"https://my-api.plantnet.org/v2/identify/all?api-key={urllib.parse.quote(api_key)}&nb-results=5&lang=en"
     resp = requests.post(
         url,
         files={"images": (filename, image_bytes)},
-        data={"organs": "auto"},
+        data={"organs": clean_organ},
         timeout=25,
     )
     if resp.status_code != 200:
@@ -644,14 +648,14 @@ def get_ai_provider_status() -> dict[str, Any]:
     }
 
 
-def identify_tree_image(image_bytes: bytes, filename: str, mime_type: str = "image/jpeg") -> dict[str, Any]:
+def identify_tree_image(image_bytes: bytes, filename: str, mime_type: str = "image/jpeg", organ: str = "leaf") -> dict[str, Any]:
     """Run live AI tree identification or return an honest unconfigured guidance payload."""
     plantnet_key = (os.environ.get("PLANTNET_API_KEY") or "").strip()
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
 
     if plantnet_key:
         try:
-            return _identify_with_plantnet(image_bytes, filename, plantnet_key)
+            return _identify_with_plantnet(image_bytes, filename, plantnet_key, organ=organ)
         except Exception as exc:
             error_note = str(exc)
             if gemini_key:

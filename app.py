@@ -1085,7 +1085,8 @@ def api_identify_tree() -> Response:
     mime_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
     mime_type = mime_map.get(ext, "image/jpeg")
 
-    result = identify_tree_image(image_bytes, raw_name, mime_type=mime_type)
+    organ = (request.form.get("organ") or "leaf").strip().lower()
+    result = identify_tree_image(image_bytes, raw_name, mime_type=mime_type, organ=organ)
     return jsonify(result)
 
 
