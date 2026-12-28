@@ -38,7 +38,8 @@ from services.botanical_ai import (
 
 UNAVAILABLE = "Information unavailable"
 LOW_CONFIDENCE_THRESHOLD = 60.0
-REQUEST_TIMEOUT = 25
+REQUEST_TIMEOUT = 15
+GEMINI_MODEL_TIMEOUT = 12
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ENV_FILE_PATH = os.path.join(_PROJECT_ROOT, ".env")
 
@@ -76,7 +77,7 @@ def get_agent_provider_status() -> dict[str, Any]:
     hf_token = (os.environ.get("HF_TOKEN") or "").strip()
     hf_model = (os.environ.get("HF_PLANT_MODEL") or "").strip()
     has_hf = bool(hf_token and hf_model)
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
     if has_plantnet:
         active = "Pl@ntNet Identify API v2"
@@ -210,10 +211,26 @@ def _call_plantnet(images: list[tuple[bytes, str, str, str]], api_key: str) -> t
     return candidates, "Pl@ntNet Identify API v2", "Real botanical CNN probability from Pl@ntNet API", meta
 
 
+def _make_vision_proxy(img_bytes: bytes, mime_type: str, max_side: int = 1024) -> tuple[bytes, str]:
+    """Create a fast in-memory resized copy strictly for AI inference (original bytes saved untouched)."""
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            w, h = im.size
+            if max(w, h) <= max_side and len(img_bytes) <= 220 * 1024:
+                return img_bytes, mime_type
+            rgb = im.convert("RGB")
+            rgb.thumbnail((max_side, max_side))
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=82, optimize=True)
+            return buf.getvalue(), "image/jpeg"
+    except Exception:
+        return img_bytes, mime_type
+
+
 def _call_gemini_vision(images: list[tuple[bytes, str, str, str]], api_key: str) -> tuple[list[dict[str, Any]], str, str, dict[str, Any]]:
-    configured_model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    configured_model = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     model_candidates = [configured_model]
-    for fb in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"):
+    for fb in ("gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.5-flash"):
         if fb not in model_candidates:
             model_candidates.append(fb)
 
@@ -232,8 +249,9 @@ def _call_gemini_vision(images: list[tuple[bytes, str, str, str]], api_key: str)
         }
     ]
     for img_bytes, _fname, mime_type, organ in images[:5]:
+        proxy_bytes, proxy_mime = _make_vision_proxy(img_bytes, mime_type)
         parts.append({"text": f"Submitted photo label: {organ}."})
-        parts.append({"inline_data": {"mime_type": mime_type, "data": base64.b64encode(img_bytes).decode("ascii")}})
+        parts.append({"inline_data": {"mime_type": proxy_mime, "data": base64.b64encode(proxy_bytes).decode("ascii")}})
 
     body = {
         "contents": [{"parts": parts}],
@@ -247,7 +265,7 @@ def _call_gemini_vision(images: list[tuple[bytes, str, str, str]], api_key: str)
         model = cand_model
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent?key={urllib.parse.quote(api_key)}"
         try:
-            resp = requests.post(url, json=body, timeout=REQUEST_TIMEOUT)
+            resp = requests.post(url, json=body, timeout=GEMINI_MODEL_TIMEOUT)
         except Exception as exc:
             last_err = str(exc)
             resp = None

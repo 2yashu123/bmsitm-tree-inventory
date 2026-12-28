@@ -1126,7 +1126,7 @@ def _identify_with_gemini_multi(
     api_key: str,
 ) -> dict[str, Any]:
     """Call Google Gemini Vision REST API with 1–5 photographs."""
-    model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    model = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
 
     parts: list[dict[str, Any]] = [
@@ -1206,7 +1206,7 @@ def get_ai_provider_status() -> dict[str, Any]:
     """Return honest configuration state of live AI providers."""
     has_plantnet = bool((os.environ.get("PLANTNET_API_KEY") or "").strip())
     has_gemini = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     if has_plantnet:
         active = "Pl@ntNet Identify API v2"
         configured = True
@@ -1442,7 +1442,7 @@ def _local_canopy_color_screening(image_bytes: bytes) -> dict[str, Any]:
 
 def _analyze_health_with_gemini(image_bytes: bytes, mime_type: str, api_key: str) -> dict[str, Any]:
     """Call Gemini Vision API for cautious preliminary visual health indicator screening."""
-    model = (os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest").strip()
+    model = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
     b64 = base64.b64encode(image_bytes).decode("ascii")
 
